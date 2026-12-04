@@ -28,6 +28,25 @@ class PackageTests(unittest.TestCase):
         self.assertIn("'/DAppVersion=' + VERSION",builder)
         self.assertIn('from mod_version import VERSION',builder)
 
+    def test_obsolete_files_are_removed_on_update_and_uninstall(self):
+        installer=(ROOT/'installer/autoloot.iss').read_text(encoding='utf-8')
+        def section(name):
+            body=re.search(r'^\['+name+r'\]\r?\n(.*?)(?=^\[)',installer,re.S|re.M)[1]
+            block=re.search(r'; --- Obsolete files.*?\n(.*?); --- End of obsolete files',body,re.S)
+            self.assertIsNotNone(block,name)
+            return [line for line in block[1].splitlines() if line.startswith('Type:')]
+        update,uninstall=section('InstallDelete'),section('UninstallDelete')
+        self.assertEqual(update,uninstall)
+        # Every Start menu shortcut and launcher an earlier release created (v1.1.0 to v1.4.0).
+        for name in ('{group}\\Pause AutoLoot.lnk','{group}\\Resume AutoLoot.lnk','{group}\\AutoLoot Status.lnk',
+                     '{group}\\Uninstall Better AutoLoot.lnk','{app}\\Install-AutoLoot.vbs','{app}\\Pause-AutoLoot.vbs',
+                     '{app}\\Resume-AutoLoot.vbs','{app}\\Uninstall-AutoLoot.vbs'):
+            self.assertIn('Type: files; Name: "'+name+'"',update)
+        current=set(re.findall(r'^Name: "\{group\}\\([^"]+)"',installer,re.M))
+        self.assertEqual(current,{'Better AutoLoot'})
+        for line in update:
+            self.assertNotIn('{group}\\Better AutoLoot.lnk',line)
+
     def test_release_runpy_import_resolves_adjacent_profile(self):
         command="import runpy; print(runpy.run_path('tools/build_installer.py')['VERSION'])"
         result=subprocess.run([sys.executable,'-c',command],cwd=ROOT,capture_output=True,text=True,timeout=20)

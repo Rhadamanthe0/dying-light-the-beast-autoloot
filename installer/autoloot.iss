@@ -56,21 +56,48 @@ Name: "{group}\Better AutoLoot"; Filename: "{app}\runtime\pythonw.exe"; Paramete
 ; The watcher is stopped in PrepareToInstall before this runs; user pause markers in evidence\autoloot5m are kept.
 Type: filesandordirs; Name: "{app}\tools"
 Type: filesandordirs; Name: "{app}\runtime"
-Type: files; Name: "{app}\evidence\autoloot-runtime-dummy*.json"
-Type: files; Name: "{app}\evidence\Fixture-*.log"
-; Shortcuts from 1.4.0 and earlier: one launcher replaces them; the tray icon does the rest.
+; --- Obsolete files from earlier versions (same block in [UninstallDelete]; tests/test_package.py keeps them equal).
+; Built from releases v1.1.0 to v1.4.1. Add a line here whenever a release stops shipping or creating a file.
+; Start menu shortcuts of 1.1.0-1.4.0, replaced by the single "Better AutoLoot" launcher and the tray icon.
 Type: files; Name: "{group}\Pause AutoLoot.lnk"
 Type: files; Name: "{group}\Resume AutoLoot.lnk"
 Type: files; Name: "{group}\AutoLoot Status.lnk"
 Type: files; Name: "{group}\Uninstall Better AutoLoot.lnk"
+; VBS launchers of the source-folder install (removed from the project in 1.4.2).
+Type: files; Name: "{app}\Install-AutoLoot.vbs"
+Type: files; Name: "{app}\Pause-AutoLoot.vbs"
+Type: files; Name: "{app}\Resume-AutoLoot.vbs"
+Type: files; Name: "{app}\Uninstall-AutoLoot.vbs"
+; Local qualification proofs and fixture logs written by 1.4.0 and earlier setups.
+Type: files; Name: "{app}\evidence\autoloot-runtime-dummy*.json"
+Type: files; Name: "{app}\evidence\Fixture-*.log"
+; --- End of obsolete files.
 
 [UninstallDelete]
+; --- Obsolete files from earlier versions (same block in [InstallDelete]; tests/test_package.py keeps them equal).
+; Built from releases v1.1.0 to v1.4.1. Add a line here whenever a release stops shipping or creating a file.
+; Start menu shortcuts of 1.1.0-1.4.0, replaced by the single "Better AutoLoot" launcher and the tray icon.
+Type: files; Name: "{group}\Pause AutoLoot.lnk"
+Type: files; Name: "{group}\Resume AutoLoot.lnk"
+Type: files; Name: "{group}\AutoLoot Status.lnk"
+Type: files; Name: "{group}\Uninstall Better AutoLoot.lnk"
+; VBS launchers of the source-folder install (removed from the project in 1.4.2).
+Type: files; Name: "{app}\Install-AutoLoot.vbs"
+Type: files; Name: "{app}\Pause-AutoLoot.vbs"
+Type: files; Name: "{app}\Resume-AutoLoot.vbs"
+Type: files; Name: "{app}\Uninstall-AutoLoot.vbs"
+; Local qualification proofs and fixture logs written by 1.4.0 and earlier setups.
+Type: files; Name: "{app}\evidence\autoloot-runtime-dummy*.json"
+Type: files; Name: "{app}\evidence\Fixture-*.log"
+; --- End of obsolete files.
+; Everything the mod writes at run time: logs, downloaded updates, markers, settings.
 Type: filesandordirs; Name: "{app}\evidence"
 Type: filesandordirs; Name: "{app}\runtime"
 Type: filesandordirs; Name: "{app}\tools"
 Type: files; Name: "{app}\autoloot.local.json"
 Type: files; Name: "{app}\.autoloot-owned"
 Type: files; Name: "{app}\.autoloot-disabled"
+Type: dirifempty; Name: "{group}"
 Type: dirifempty; Name: "{app}"
 
 [Code]
