@@ -5,10 +5,6 @@
 !/README.md
 !/requirements.txt
 !/autoloot.local.example.json
-!/Install-AutoLoot.vbs
-!/Pause-AutoLoot.vbs
-!/Resume-AutoLoot.vbs
-!/Uninstall-AutoLoot.vbs
 !/tools/
 /tools/*
 !/tools/autoloot_runtime.py
