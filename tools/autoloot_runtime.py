@@ -576,4 +576,13 @@ def main():
     return live(args)
 
 
-if __name__=='__main__':raise SystemExit(main())
+def shutdown_frida():
+    """Let Frida delete the agent it unpacked to %TEMP%\\frida-<hex> (~62 MB); without this every run leaves one."""
+    try:bounded(frida.shutdown,10)
+    except Exception as error:print(json.dumps({'frida_shutdown_error':str(error)}),file=sys.stderr)
+
+
+if __name__=='__main__':
+    try:code=main()
+    finally:shutdown_frida()
+    raise SystemExit(code)

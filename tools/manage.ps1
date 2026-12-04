@@ -173,6 +173,24 @@ function Resume-AutoLoot([string]$InstallationRoot, [switch]$KeepPaused) {
     throw 'Watcher startup was not confirmed. See evidence\autoloot5m\watch-status.json and watch.log.'
 }
 
+function Remove-AutoLootFridaTemp([string]$TempRoot = [IO.Path]::GetTempPath()) {
+    # Frida unpacks its agent (~62 MB) to %TEMP%\frida-<hex> and leaves it when the host process
+    # does not shut Frida down; the 1.4.0 setup checks left one per run. A folder still in use by
+    # any Frida program has a loaded DLL that cannot be opened exclusively: such folders are kept.
+    $removed = 0
+    foreach ($folder in @(Get-ChildItem -LiteralPath $TempRoot -Directory -Filter 'frida-*' -ErrorAction SilentlyContinue)) {
+        if ($folder.Name -notmatch '^frida-[0-9a-f]{32}$') { continue }
+        $inUse = $false
+        foreach ($file in @(Get-ChildItem -LiteralPath $folder.FullName -Recurse -File -ErrorAction SilentlyContinue)) {
+            try { [IO.File]::Open($file.FullName, 'Open', 'Read', 'None').Dispose() } catch { $inUse = $true; break }
+        }
+        if ($inUse) { continue }
+        try { Remove-Item -LiteralPath $folder.FullName -Recurse -Force -ErrorAction Stop; $removed++ }
+        catch { Write-Host ('Could not remove ' + $folder.FullName + ': ' + $_.Exception.Message) }
+    }
+    if ($removed) { Write-Host ('Removed ' + $removed + ' leftover Frida temporary folder(s).') }
+}
+
 function Prepare-AutoLoot([string]$InstallationRoot, [string]$InstallerStatePath, [switch]$SkipAutoStart) {
     if (-not $InstallerStatePath) { throw 'An installer state path is required.' }
     $previous = if (-not $SkipAutoStart) { Get-AutoLootPreviousRoot } else { $null }
@@ -183,6 +201,7 @@ function Prepare-AutoLoot([string]$InstallationRoot, [string]$InstallerStatePath
         Stop-AutoLootInstallation $previous
     }
     Stop-AutoLootInstallation $InstallationRoot
+    Remove-AutoLootFridaTemp
     @{ version = 1; root = [IO.Path]::GetFullPath($InstallationRoot); keep_paused = [bool]$keepPaused;
        no_auto_start = [bool]$SkipAutoStart } | ConvertTo-Json | Set-Content -LiteralPath $InstallerStatePath -Encoding utf8
 }
@@ -241,6 +260,7 @@ function Install-AutoLoot([string]$InstallationRoot) {
 
 function Uninstall-AutoLoot([string]$InstallationRoot, [switch]$SkipAutoStart) {
     Stop-AutoLootInstallation $InstallationRoot
+    Remove-AutoLootFridaTemp
     if (-not $SkipAutoStart) {
         $previous = Get-AutoLootPreviousRoot
         if ($previous -and $previous -eq $InstallationRoot) { Remove-Item -LiteralPath (Get-AutoLootStartupPath) }

@@ -28,7 +28,7 @@ class StartupScriptTests(unittest.TestCase):
         (folder / '.venv/Scripts').mkdir(parents=True)
         (folder / '.venv/Scripts/pythonw.exe').touch()
         shutil.copy2(ROOT / 'tools/manage.ps1', folder / 'tools/manage.ps1')
-        return ". (Join-Path $PSScriptRoot 'tools/manage.ps1')\nfunction Get-AutoLootStartupPath { Join-Path $PSScriptRoot 'test-startup.lnk' }\n"
+        return ". (Join-Path $PSScriptRoot 'tools/manage.ps1')\nfunction Get-AutoLootStartupPath { Join-Path $PSScriptRoot 'test-startup.lnk' }\nfunction Remove-AutoLootFridaTemp { }\n"
 
     def qualification_fixture(self, folder, failure=None, pregenerate=True):
         # Réutiliser les vrais liens profil/sources ; simuler seulement la
@@ -76,6 +76,26 @@ if __name__=='__main__':
             for profile in ('1.7.1.0na', '1.8.1.0na'):
                 subprocess.run([str(getattr(sys, '_base_executable', sys.executable)), str(folder/'tools/autoloot_runtime.py'),
                                 '--dummy', '--profile', profile], timeout=30, check=False)
+
+    def test_frida_temp_cleanup_keeps_folders_in_use_and_foreign_names(self):
+        with tempfile.TemporaryDirectory(prefix='autoloot-frida-temp-') as temp:
+            folder = Path(temp)
+            (folder / 'tools').mkdir()
+            shutil.copy2(ROOT / 'tools/manage.ps1', folder / 'tools/manage.ps1')
+            fake = folder / 'temp'
+            stale, busy = fake / ('frida-' + 'a' * 32), fake / ('frida-' + 'b' * 32)
+            for path in (stale / 'x86_64', busy / 'x86_64', fake / 'frida-tool-cache'):
+                path.mkdir(parents=True)
+                (path / 'frida-agent.dll').write_bytes(b'agent')
+            script = '''. (Join-Path $PSScriptRoot 'tools/manage.ps1')
+$lock = [IO.File]::Open((Join-Path $PSScriptRoot 'temp\\frida-''' + 'b' * 32 + '''\\x86_64\\frida-agent.dll'), 'Open', 'Read', 'Read')
+try { Remove-AutoLootFridaTemp (Join-Path $PSScriptRoot 'temp') } finally { $lock.Dispose() }
+'''
+            result = self.run_script(folder, script)
+            self.assertFalse(stale.exists())
+            self.assertTrue((busy / 'x86_64/frida-agent.dll').exists())
+            self.assertTrue((fake / 'frida-tool-cache/frida-agent.dll').exists())
+            self.assertIn('Removed 1 leftover Frida', result.stdout)
 
     def test_real_shortcut_roundtrip_and_foreign_shortcut_refused(self):
         with tempfile.TemporaryDirectory(prefix='autoloot-startup-') as temp:
