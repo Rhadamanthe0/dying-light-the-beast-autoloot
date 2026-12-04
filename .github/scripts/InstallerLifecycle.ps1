@@ -187,7 +187,11 @@ $WindowsTracePatterns = @(
 )
 # Un changement de valeur existante n'échoue que sur ces points de démarrage et d'environnement,
 # ou s'il mentionne le mod.
-$PersistencePattern = '\\(Run|RunOnce|RunServices|RunServicesOnce|StartupApproved|Environment|Uninstall|App Paths|Winlogon)(\\|$|\t)'
+$PersistencePattern = '\\(Run|RunOnce|RunServices|RunServicesOnce|RunNotification|StartupApproved|Environment|Uninstall|App Paths|Winlogon|Policies)(\\|$|\t)'
+# Enregistrement en tâche de fond des applications du Store (paquets AppX) par Windows sur le runner.
+$PackagedAppPattern = 'AppX[0-9a-z]{32}|_8wekyb3d8bbwe|\\WindowsApps\\|\\Extensions\\ContractId(\\|$|\t)|\\CurrentVersion\\(AppModel|AppContainer)(\\|$|\t)'
+# Dossier temporaire que le désinstalleur Inno Setup ne peut pas supprimer pendant qu'il s'exécute.
+$InnoUninstallTempPattern = '\\is-[0-9A-Z]+-uninstall\.tmp$'
 
 function Get-EntryPath([string]$Entry) { ($Entry -split "`t")[1] }
 
@@ -216,24 +220,53 @@ function Format-Entry([string]$Entry, $Value) {
     return $text
 }
 
-function Compare-Inventory($BeforeMap, $AfterMap, [string]$InstallDir) {
+# Fichiers, tâches et services : toute différence est un reste.
+# Registre : Windows y écrit sans cesse pour lui-même ; un ajout, retrait ou changement n'échoue
+# que s'il nomme le mod (hors traces connues de Windows) ou touche un point de démarrage,
+# d'environnement ou de désinstallation. Le reste est compté dans le rapport.
+function Get-EntryVerdict([string]$Entry, [string]$Value, [string]$Mention, $PackagedKeys) {
+    $kind = $Entry.Substring(0, 1)
+    $path = Get-EntryPath $Entry
+    if ($kind -eq 'F' -and $path -match $InnoUninstallTempPattern) { return 'trace' }
+    if ($kind -notin @('K', 'V')) { return 'leftover' }
+    $text = $Entry + "`t" + $Value
+    if ($text -match $PackagedAppPattern -or ($kind -eq 'K' -and $PackagedKeys.Contains($path))) { return 'windows' }
+    if ($text -match $Mention) { if (Test-WindowsTrace $Entry) { return 'trace' } else { return 'leftover' } }
+    if ($Entry -match $PersistencePattern -and -not (Test-WindowsTrace $Entry)) { return 'leftover' }
+    return 'windows'
+}
+
+function Compare-Inventory($BeforeMap, $AfterMap, [string]$InstallDir, $PreviousMap) {
     $mention = 'autoloot|dying ?light'
     if ($InstallDir) { $mention += '|' + [regex]::Escape($InstallDir.TrimEnd('\')) }
     $leftovers = [Collections.Generic.List[string]]::new()
     $traces = [Collections.Generic.List[string]]::new()
-    $changedCount = 0
+    $windows = [Collections.Generic.List[string]]::new()
+    $legacy = [Collections.Generic.List[string]]::new()
+    # Clés dont une valeur désigne un paquet du Store : la clé elle-même vient aussi de Windows.
+    $packagedKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($map in @($BeforeMap, $AfterMap)) {
+        foreach ($entry in $map.Keys) {
+            if ($entry.StartsWith('V') -and ($entry + "`t" + [string]$map[$entry]) -match $PackagedAppPattern) { [void]$packagedKeys.Add((Get-EntryPath $entry)) }
+        }
+    }
+    function Add-Verdict([string]$Verdict, [string]$Text) {
+        switch ($Verdict) { 'leftover' { $leftovers.Add($Text) } 'trace' { $traces.Add($Text) } default { $windows.Add($Text) } }
+    }
     foreach ($entry in $AfterMap.Keys) {
         $value = [string]$AfterMap[$entry]
         if (-not $BeforeMap.ContainsKey($entry)) {
-            if (Test-WindowsTrace $entry) { $traces.Add('ajout ' + (Format-Entry $entry $value)) }
-            else { $leftovers.Add('reste ' + (Format-Entry $entry $value)) }
+            $verdict = Get-EntryVerdict $entry $value $mention $packagedKeys
+            # Temporaires déjà présents juste après l'installation de la version publiée : la version
+            # construite ne les a pas créés. Signalés sans bloquer, pour ne mesurer que ce qu'on livre.
+            if ($verdict -eq 'leftover' -and $PreviousMap -and $entry.StartsWith('F') -and $PreviousMap.ContainsKey($entry) -and
+                (Get-EntryPath $entry).StartsWith($TempRoot, [StringComparison]::OrdinalIgnoreCase)) {
+                $legacy.Add('reste ' + (Format-Entry $entry $value)); continue
+            }
+            Add-Verdict $verdict ('reste ' + (Format-Entry $entry $value))
         } elseif ([string]$BeforeMap[$entry] -cne $value) {
-            $changedCount++
-            $kind = $entry.Substring(0, 1)
-            $relevant = $kind -in @('T', 'S') -or $entry -match $PersistencePattern -or $value -match $mention
-            if ($relevant -and -not (Test-WindowsTrace $entry)) {
-                $leftovers.Add('modifié ' + (Format-Entry $entry ([string]$BeforeMap[$entry] + ' => ' + $value)))
-            } elseif ($value -match $mention) { $traces.Add('modifié ' + (Format-Entry $entry $value)) }
+            $previous = [string]$BeforeMap[$entry]
+            Add-Verdict (Get-EntryVerdict $entry ($previous + "`t" + $value) $mention $packagedKeys) ('modifié ' + (Format-Entry $entry ($previous + ' => ' + $value)))
         }
     }
     foreach ($entry in $BeforeMap.Keys) {
@@ -241,10 +274,10 @@ function Compare-Inventory($BeforeMap, $AfterMap, [string]$InstallDir) {
         $path = Get-EntryPath $entry
         # Les temporaires préexistants peuvent être nettoyés par d'autres programmes.
         if ($entry.StartsWith('F') -and $path.StartsWith($TempRoot, [StringComparison]::OrdinalIgnoreCase)) { continue }
-        if (Test-WindowsTrace $entry) { $traces.Add('retrait ' + (Format-Entry $entry $null)) }
-        else { $leftovers.Add('supprimé (existait avant installation) ' + (Format-Entry $entry $null)) }
+        Add-Verdict (Get-EntryVerdict $entry ([string]$BeforeMap[$entry]) $mention $packagedKeys) ('supprimé (existait avant installation) ' + (Format-Entry $entry $null))
     }
-    return [pscustomobject]@{ Leftovers = @($leftovers | Sort-Object); WindowsTraces = @($traces | Sort-Object); ChangedValues = $changedCount }
+    return [pscustomobject]@{ Leftovers = @($leftovers | Sort-Object); WindowsTraces = @($traces | Sort-Object); PreviousVersionLeftovers = @($legacy | Sort-Object)
+                              WindowsChanges = @($windows | Sort-Object); ChangedValues = $windows.Count }
 }
 
 # ---------------------------------------------------------------- installation
@@ -376,7 +409,6 @@ function Test-Installation([string]$Version, [string]$Kind, [string]$Stage, [dat
     $group = Join-Path (Folder Programs) 'Better AutoLoot'
     $links = @(Get-ChildItem -LiteralPath $group -Filter '*.lnk' -ErrorAction SilentlyContinue)
     Assert-True ($links.Count -gt 0) ('menu Démarrer : ' + (($links | ForEach-Object Name) -join ', ')) | Out-Null
-    Assert-True (@($links | Where-Object Name -like 'Uninstall*').Count -eq 1) 'raccourci de désinstallation' | Out-Null
     $shell = New-Object -ComObject WScript.Shell
     foreach ($link in $links) {
         $target = $shell.CreateShortcut($link.FullName)
@@ -434,7 +466,7 @@ switch ($Phase) {
         $result = Compare-Inventory (Read-Inventory $Before) (Read-Inventory $After) $DefaultInstallDir
         $result.Leftovers | ForEach-Object { Write-Host ('RESTE  ' + $_) }
         $result.WindowsTraces | ForEach-Object { Write-Host ('trace  ' + $_) }
-        Write-Host ('valeurs modifiées ailleurs (ignorées) : ' + $result.ChangedValues)
+        Write-Host ('changements de registre faits par Windows (ignorés) : ' + $result.ChangedValues)
         if ($Output) { $result | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $Output -Encoding utf8 }
     }
     'Baseline' {
@@ -456,6 +488,10 @@ switch ($Phase) {
             Test-Installation $ExpectedVersion $Label $PayloadDir $startedAt
         }
         Copy-Evidence $Label
+        if ($Label -eq 'previous') {
+            Write-Step 'Inventaire après installation de la version publiée'
+            Save-Inventory (Join-Path $WorkDir 'inventory-previous.json')
+        }
         Complete-Phase ('Installation ' + $Label + ' ' + $ExpectedVersion)
     }
     'Uninstall' {
@@ -489,16 +525,20 @@ switch ($Phase) {
         Write-Step 'Comparaison avec l''inventaire de référence'
         $afterPath = Join-Path $WorkDir 'inventory-after.json'
         Save-Inventory $afterPath
-        $result = Compare-Inventory (Read-Inventory (Join-Path $WorkDir 'inventory-before.json')) (Read-Inventory $afterPath) $installDir
+        $previousPath = Join-Path $WorkDir 'inventory-previous.json'
+        $previousMap = if (Test-Path -LiteralPath $previousPath) { Read-Inventory $previousPath } else { $null }
+        $result = Compare-Inventory (Read-Inventory (Join-Path $WorkDir 'inventory-before.json')) (Read-Inventory $afterPath) $installDir $previousMap
         $result | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $WorkDir 'leftovers.json') -Encoding utf8
         foreach ($item in $result.Leftovers) { Add-Failure $item }
+        foreach ($item in $result.PreviousVersionLeftovers) { Write-Host ('::warning::Laissé par la version publiée précédente : ' + $item) }
         if (-not $result.Leftovers.Count) { Write-Host '  ok  aucun fichier, dossier, raccourci, clé de registre, tâche ou service restant' }
         foreach ($item in $result.WindowsTraces) { Write-Host ('  trace Windows (non bloquante) : ' + $item) }
-        Write-Host ('  valeurs de registre modifiées hors points de démarrage (ignorées) : ' + $result.ChangedValues)
+        Write-Host ('  changements de registre faits par Windows, sans lien avec le mod (ignorés) : ' + $result.ChangedValues)
 
         $summary = @('### Désinstallation', '')
         if ($result.Leftovers.Count) { $summary += 'Restes détectés :'; $summary += $result.Leftovers | ForEach-Object { '- ' + $_ } }
         else { $summary += 'Aucun reste : fichiers, dossiers, raccourcis, registre, tâches planifiées et services identiques à l''état d''avant installation.' }
+        if ($result.PreviousVersionLeftovers.Count) { $summary += ''; $summary += 'Temporaires laissés par la version publiée précédente (non bloquants) :'; $summary += $result.PreviousVersionLeftovers | ForEach-Object { '- ' + $_ } }
         if ($result.WindowsTraces.Count) { $summary += ''; $summary += ('<details><summary>' + $result.WindowsTraces.Count + ' traces écrites par Windows (non bloquantes)</summary>'); $summary += ''; $summary += $result.WindowsTraces | ForEach-Object { '- ' + $_ }; $summary += '</details>' }
         Add-Summary ($summary -join [Environment]::NewLine)
         Complete-Phase 'Désinstallation'

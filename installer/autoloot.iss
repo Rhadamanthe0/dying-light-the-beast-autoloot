@@ -212,4 +212,12 @@ begin
     if not RunLifecycle(ExpandConstant('{app}\tools\manage.ps1'), 'Uninstall', '') then
       RaiseException('AutoLoot could not stop safely. Wait and retry uninstalling. No running process was forced to close.');
   end;
+  if CurUninstallStep = usPostUninstall then begin
+    // Windows records our startup shortcut on its own: the "new startup app" notification
+    // and the user's on/off choice in Task Manager. Remove both traces with the shortcut.
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\RunNotification',
+      'StartupTNotiBetter AutoLoot.lnk');
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder',
+      'Better AutoLoot.lnk');
+  end;
 end;
