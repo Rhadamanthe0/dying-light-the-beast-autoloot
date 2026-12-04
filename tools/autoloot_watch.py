@@ -9,6 +9,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+import threading
 import time
 import uuid
 
@@ -231,7 +232,11 @@ class Watcher:
             if resumed is None or current > resumed:
                 self.pause('Manual stop requested')
             self.stop_stamp = current
-        return self.args.pause_file.exists(), self.args.watch_stop_file.exists()
+        # A tray Quit stops like a shutdown but leaves no persistent pause behind.
+        return self.args.pause_file.exists(), self.args.watch_stop_file.exists() or self.quit_file().exists()
+
+    def quit_file(self):
+        return getattr(self.args, 'quit_file', self.args.status.with_name('watch.quit'))
 
     def status(self, phase, reason=''):
         state = {'external_worker': 'worker_running', 'starting_worker': 'waiting_session', 'stopping': 'worker_running'}.get(phase, phase)
@@ -280,7 +285,7 @@ class Watcher:
 
     def step(self):
         paused, shutting_down = self.controls()
-        if shutting_down and not paused:
+        if shutting_down and not paused and self.args.watch_stop_file.exists():
             self.pause('Watcher shutdown requested')
             paused = True
         if paused or shutting_down:
@@ -317,7 +322,7 @@ class Watcher:
         birth = proof.get('process_identity', {}).get('creation_time_100ns')
         if not isinstance(pid, int) or pid <= 0 or not str(birth).isdigit() or self.backend.identity(pid) != str(birth):
             raise ValueError('Game identity changed after discovery; no worker started.')
-        if self.backend.runtime_running() or any(p.exists() for p in (self.args.pause_file, self.args.watch_stop_file)):
+        if self.backend.runtime_running() or any(p.exists() for p in (self.args.pause_file, self.args.watch_stop_file, self.quit_file())):
             return self.status('waiting_session', 'Activation cancelled by a control request or another instance.')
         # A fresh worker requires a visible acknowledgement; existing workers still
         # retain their references and drain normally when later status writes fail.
@@ -336,9 +341,27 @@ class Watcher:
         self.starts += 1
         if self.args.watch_stop_file.exists() and not self.args.pause_file.exists():
             self.pause('Watcher shutdown during spawn')
-        if any(p.exists() for p in (self.args.pause_file, self.args.watch_stop_file)):
+        if any(p.exists() for p in (self.args.pause_file, self.args.watch_stop_file, self.quit_file())):
             self.request_stop()
         return self.status('starting_worker')
+
+
+def start_tray(args, quit_file, wake):
+    """The icon is a convenience: any failure leaves looting untouched."""
+    try:
+        from tray import Tray
+        def request_quit():
+            quit_file.parent.mkdir(parents=True, exist_ok=True)
+            quit_file.write_text('tray quit\n', encoding='utf-8')
+            wake.set()
+        tray = Tray(lambda: json.loads(args.status.read_text(encoding='utf-8-sig')), request_quit).start()
+        if not tray.hwnd:
+            append_log(args.log, 'Tray icon unavailable: ' + (tray.error or 'window not created'))
+            return None
+        return tray
+    except Exception as error:
+        append_log(args.log, 'Tray icon unavailable: ' + str(error))
+        return None
 
 
 def live(args):
@@ -353,6 +376,10 @@ def live(args):
                 raise OSError('Initial watcher status could not be published; no backend started')
             backend = WindowsBackend(args)
             watcher = Watcher(args, backend)
+            quit_file = watcher.quit_file()
+            quit_file.unlink(missing_ok=True)  # Only a running watcher's own tray writes it.
+            wake = threading.Event()
+            tray = start_tray(args, quit_file, wake)
             from autoloot_update import UpdateScheduler
             updates = UpdateScheduler(ROOT)
             while True:
@@ -376,6 +403,9 @@ def live(args):
                             pass
                     result = watcher.status('error', watcher.last_error)
                 if result['phase'] == 'stopped':
+                    quit_file.unlink(missing_ok=True)
+                    if tray is not None:
+                        tray.close()
                     return 0
                 try:
                     updates.tick()
@@ -383,7 +413,8 @@ def live(args):
                     append_log(args.log, 'Update check: ' + str(error))
                 # Start-to-start polling, no replay of missed intervals.
                 try:
-                    time.sleep(max(0, started + args.poll_seconds - time.monotonic()))
+                    if wake.wait(max(0, started + args.poll_seconds - time.monotonic())):
+                        wake.clear()
                 except KeyboardInterrupt:
                     args.watch_stop_file.parent.mkdir(parents=True, exist_ok=True)
                     args.watch_stop_file.write_text('watcher exit\n', encoding='utf-8')

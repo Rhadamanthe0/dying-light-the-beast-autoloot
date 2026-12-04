@@ -48,10 +48,7 @@ Source: "{#PayloadDir}\tools\manage.ps1"; Flags: dontcopy
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Pause AutoLoot"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\tools\control.py"" Pause"; WorkingDir: "{app}"; Check: ActivationEnabled
-Name: "{group}\Resume AutoLoot"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\tools\control.py"" Resume"; WorkingDir: "{app}"; Check: ActivationEnabled
-Name: "{group}\AutoLoot Status"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\tools\control.py"" Status"; WorkingDir: "{app}"
-Name: "{group}\Uninstall Better AutoLoot"; Filename: "{uninstallexe}"
+Name: "{group}\Better AutoLoot"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\tools\control.py"" Start"; WorkingDir: "{app}"; Check: ActivationEnabled
 
 [InstallDelete]
 ; Clean replacement: no file from an earlier version survives an update.
@@ -60,6 +57,11 @@ Type: filesandordirs; Name: "{app}\tools"
 Type: filesandordirs; Name: "{app}\runtime"
 Type: files; Name: "{app}\evidence\autoloot-runtime-dummy*.json"
 Type: files; Name: "{app}\evidence\Fixture-*.log"
+; Shortcuts from 1.4.0 and earlier: one launcher replaces them; the tray icon does the rest.
+Type: files; Name: "{group}\Pause AutoLoot.lnk"
+Type: files; Name: "{group}\Resume AutoLoot.lnk"
+Type: files; Name: "{group}\AutoLoot Status.lnk"
+Type: files; Name: "{group}\Uninstall Better AutoLoot.lnk"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\evidence"

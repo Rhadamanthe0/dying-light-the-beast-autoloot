@@ -75,6 +75,27 @@ class WatchTests(unittest.TestCase):
     def publish_worker(self):
         self.args.runtime_status.write_text(json.dumps({'launch_token': self.watcher.token, 'host_pid': 40}))
 
+    def test_tray_quit_stops_worker_without_persistent_pause(self):
+        self.watcher.step()
+        self.publish_worker()
+        self.watcher.step()
+        self.assertEqual(len(self.backend.spawns), 1)
+        quit_file = self.args.status.with_name('watch.quit')
+        quit_file.write_text('tray quit\n')
+        self.assertEqual(self.watcher.step()['phase'], 'stopping')
+        self.assertTrue(self.args.stop_file.exists())
+        self.backend.held = False
+        self.backend.child.code = 0
+        self.assertEqual(self.watcher.step()['phase'], 'stopped')
+        self.assertFalse(self.args.pause_file.exists())
+        self.assertEqual(len(self.backend.spawns), 1)
+
+    def test_tray_quit_while_waiting_exits_without_starting(self):
+        self.args.status.with_name('watch.quit').write_text('tray quit\n')
+        self.assertEqual(self.watcher.step()['phase'], 'stopped')
+        self.assertEqual(self.backend.spawns, [])
+        self.assertFalse(self.args.pause_file.exists())
+
     def test_initial_status_failure_never_constructs_backend(self):
         with patch.object(watch, 'WatcherInstance', return_value=nullcontext()), \
                 patch.object(watch, 'write_json', return_value=False), \

@@ -27,6 +27,7 @@
 !/tools/runtime_profile.py
 !/tools/discovery_181.py
 !/tools/control.py
+!/tools/tray.py
 !/tools/build_installer.py
 !/tools/mod_version.py
 !/tools/autoloot_update.py

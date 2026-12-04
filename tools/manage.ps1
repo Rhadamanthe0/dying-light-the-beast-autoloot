@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Install', 'Prepare', 'Configure', 'Pause', 'Resume', 'Uninstall')][string]$Action,
+    [ValidateSet('Install', 'Prepare', 'Configure', 'Pause', 'Resume', 'Uninstall', 'EnableStartup', 'DisableStartup')][string]$Action,
     [string]$Root = (Split-Path -Parent $PSScriptRoot),
     [string]$StatePath,
     [switch]$NoAutoStart
@@ -101,12 +101,30 @@ function Register-AutoLootStartup([string]$InstallationRoot) {
     $shortcut.Save()
 }
 
+function Test-AutoLootStartupDisabled([string]$InstallationRoot) {
+    Test-Path -LiteralPath (Join-Path $InstallationRoot 'evidence\autoloot5m\startup.disabled')
+}
+
+function Set-AutoLootStartup([string]$InstallationRoot, [bool]$Enabled) {
+    $marker = Join-Path $InstallationRoot 'evidence\autoloot5m\startup.disabled'
+    if ($Enabled) {
+        Register-AutoLootStartup $InstallationRoot
+        Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+        Write-Host 'AutoLoot will start with Windows.'
+        return
+    }
+    New-Item -ItemType Directory -Path (Split-Path -Parent $marker) -Force | Out-Null
+    Set-Content -LiteralPath $marker -Value 'start with Windows disabled' -Encoding utf8
+    if ((Get-AutoLootPreviousRoot) -eq $InstallationRoot) { Remove-Item -LiteralPath (Get-AutoLootStartupPath) }
+    Write-Host 'AutoLoot will no longer start with Windows.'
+}
+
 function Resume-AutoLoot([string]$InstallationRoot, [switch]$KeepPaused) {
     $python = Get-AutoLootPython $InstallationRoot -Windowed
     $data = Join-Path $InstallationRoot 'evidence\autoloot5m'
     New-Item -ItemType Directory -Path $data -Force | Out-Null
     $watcher = Get-AutoLootWatcher $InstallationRoot
-    $closing = Test-Path -LiteralPath (Join-Path $data 'watch.stop')
+    $closing = (Test-Path -LiteralPath (Join-Path $data 'watch.stop')) -or (Test-Path -LiteralPath (Join-Path $data 'watch.quit'))
     if ($watcher) {
         try {
             $previous = Get-Content -LiteralPath (Join-Path $data 'watch-status.json') -Raw | ConvertFrom-Json
@@ -247,7 +265,9 @@ function Configure-AutoLoot([string]$InstallationRoot, [string]$InstallerStatePa
         Write-Host 'Offline checks passed. Automatic startup is disabled; AutoLoot remains paused.'
         return
     }
-    Register-AutoLootStartup $InstallationRoot
+    if (Test-AutoLootStartupDisabled $InstallationRoot) {
+        Write-Host 'Start with Windows stays off, as chosen in the notification-area menu.'
+    } else { Register-AutoLootStartup $InstallationRoot }
     # Prepare always sets this pause; an explicit Resume may have cleared it since.
     $pausePresent = Test-Path -LiteralPath (Join-Path $InstallationRoot 'evidence\autoloot5m\watch.pause')
     $keepPaused = $pausePresent -and ([bool]$state.keep_paused -or (Test-AutoLootUserPaused $InstallationRoot))
@@ -306,6 +326,8 @@ try {
         'Pause' { Pause-AutoLoot $Root }
         'Resume' { Resume-AutoLoot $Root }
         'Uninstall' { Uninstall-AutoLoot $Root -SkipAutoStart:$NoAutoStart }
+        'EnableStartup' { Set-AutoLootStartup $Root $true }
+        'DisableStartup' { Set-AutoLootStartup $Root $false }
     }
 } catch {
     Write-Output $_

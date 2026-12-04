@@ -80,7 +80,7 @@ def status_report():
 
 def main():
     action = sys.argv[1] if len(sys.argv) == 2 else ''
-    if action not in ('Pause', 'Resume', 'Status'):
+    if action not in ('Start', 'Pause', 'Resume', 'Status'):
         return 2
     if action == 'Status':
         ctypes.windll.user32.MessageBoxW(None, status_report(), TITLE, 0x40)
@@ -90,11 +90,14 @@ def main():
         result = subprocess.run(
             [str(powershell), '-NoLogo', '-NoProfile', '-NonInteractive',
              '-ExecutionPolicy', 'Bypass', '-File', str(ROOT / 'tools/manage.ps1'),
-             '-Action', action, '-Root', str(ROOT)],
+             '-Action', 'Resume' if action == 'Start' else action, '-Root', str(ROOT)],
             cwd=ROOT, creationflags=subprocess.CREATE_NO_WINDOW, check=False)
         if result.returncode:
             raise RuntimeError('See the log in ' + str(ROOT / 'evidence' / (action + '-AutoLoot.log')))
-        message = 'AutoLoot paused.' if action == 'Pause' else 'Automatic looting resumed.'
+        message = {'Pause': 'AutoLoot paused.', 'Resume': 'Automatic looting resumed.',
+                   'Start': 'Better AutoLoot is running.\n\nIts icon is in the notification area, at the bottom right of '
+                            'the taskbar (click ^ if it is hidden). Use it to see the status, choose whether '
+                            'AutoLoot starts with Windows, or quit.'}[action]
         ctypes.windll.user32.MessageBoxW(None, message, TITLE, 0x40)
         return 0
     except Exception as error:

@@ -16,7 +16,7 @@ RUNTIME_FILES=('autoloot_runtime.py','autoloot_runtime.c','autoloot_runtime.js',
                'autoloot_runtime_fixture.js','autoloot_runtime_fixture.py','discover_session.py','inspect_native.py',
                'observe_runtime.py','game_paths.py','runtime_control.py','autoloot_watch.py',
                'runtime_paths.py','runtime_profile.py','discovery_181.py','control.py',
-               'autoloot_update.py','update_trust.py','mod_version.py')
+               'autoloot_update.py','update_trust.py','mod_version.py','tray.py')
 
 class PackageTests(unittest.TestCase):
     def test_installer_requires_the_builder_version(self):

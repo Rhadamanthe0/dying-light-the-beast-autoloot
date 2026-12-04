@@ -31,7 +31,7 @@ TOOLS = ('autoloot_runtime.py', 'autoloot_runtime.js', 'autoloot_runtime.c',
          'autoloot_runtime_fixture.py', 'autoloot_runtime_fixture.js', 'autoloot_watch.py',
          'runtime_paths.py', 'runtime_profile.py', 'discovery_181.py', 'runtime_control.py', 'game_paths.py', 'discover_session.py',
          'autoloot_update.py', 'update_trust.py', 'mod_version.py',
-         'inspect_native.py', 'observe_runtime.py', 'manage.ps1', 'control.py', 'DIAGNOSTIC.md')
+         'inspect_native.py', 'observe_runtime.py', 'manage.ps1', 'control.py', 'tray.py', 'DIAGNOSTIC.md')
 FILES = ('README.md', 'requirements.txt', 'autoloot.local.example.json')
 
 

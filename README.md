@@ -9,7 +9,7 @@ Runs invisibly in the background, checks for the game every **10 seconds**, and 
 1. Close the game.
 2. Download the setup EXE from [the latest release](https://github.com/Rhadamanthe0/dying-light-the-beast-autoloot/releases/latest) or the mod's Nexus Files tab.
 3. Run setup (it takes under a minute), then launch the game.
-4. Check **Start menu → Better AutoLoot → AutoLoot Status** at any time to see whether AutoLoot is running.
+4. Look for the AutoLoot icon in the notification area, at the bottom right of the taskbar (click **^** if it is hidden). Hover or click it to see whether AutoLoot is running.
 
 **No Python installation or Internet connection is needed during setup.** Everything is included. The download can be deleted afterward.
 
@@ -21,12 +21,12 @@ At Windows sign-in, the watcher checks GitHub for a newer stable release, then c
 
 An update is installed silently after the game closes. The downloaded installer must match a release manifest signed by the mod's pinned update key. Updates preserve a manual pause and the installation folder. Unsupported game updates still require a qualified compatibility profile.
 
-## Pause or uninstall
+## Status, start with Windows, quit, uninstall
 
-- **Start menu → Better AutoLoot → Pause AutoLoot** pauses looting, including after Windows restarts.
-- **Resume AutoLoot** enables it again (and starts AutoLoot if it is not running).
-- **AutoLoot Status** shows whether AutoLoot is running, waiting for the game, active or paused, and why it is not looting.
-- Uninstall through **Windows Settings → Apps → Better AutoLoot**, or its Start menu uninstall shortcut.
+- **Notification-area icon**: shows the status. Its menu has **Start with Windows** (tick or untick), **Open log folder** and **Quit**.
+- **Start menu → Better AutoLoot** starts it again after **Quit**.
+- **Quit** stops looting until you start it again or, if **Start with Windows** is ticked, until the next Windows sign-in. Updates keep your **Start with Windows** choice.
+- Uninstall through **Windows Settings → Apps → Better AutoLoot**.
 
 ## Compatibility
 
@@ -49,16 +49,15 @@ For the next game update, follow the [profile qualification procedure](tools/DIA
 
 ## Troubleshooting
 
-**Is AutoLoot running?** Open **Start menu → All apps → Better AutoLoot → AutoLoot Status** (or type "AutoLoot Status" in the Start menu search). It reports one of:
+**Is AutoLoot running?** Hover or click the AutoLoot icon in the notification area (bottom right of the taskbar; click **^** if it is hidden). No icon means it is not running: start it from **Start menu → Better AutoLoot**. The icon shows one of:
 
 | Status | Meaning | What to do |
 | --- | --- | --- |
-| Waiting for Dying Light: The Beast to start | Running; the game is not open | Launch the game |
-| Waiting for a loaded game session | The game is open but no save is loaded yet | Load a save and move around for up to 10 seconds |
-| Active | Looting | Nothing |
-| Paused | You paused it | Use **Resume AutoLoot** |
-| Not running | The background watcher is stopped | Use **Resume AutoLoot**, or sign out and back in |
-| Detail: Unsupported game version … | Your game build is not supported by this release (for example a newer patch, or a non-Steam copy) | Wait for a mod update; check the mod page |
+| Waiting for the game | Running; the game is not open | Launch the game |
+| Game detected, waiting for a loaded save | The game is open but no save is loaded yet | Load a save and move around for up to 10 seconds |
+| Active: looting within 2 m | Looting | Nothing |
+| Paused | Looting paused (for example during an update) | Start it from **Start menu → Better AutoLoot** |
+| Game version not supported (warning icon and notification) | Your game build is not supported by this release (for example a newer patch, or a non-Steam copy) | Wait for a mod update; check the mod page |
 
 Other problems:
 

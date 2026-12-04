@@ -35,5 +35,16 @@ class StatusReportTests(unittest.TestCase):
         self.assertIn('Detail: ' + reason, report)
 
 
+class TraySummaryTests(unittest.TestCase):
+    def test_summary_lines(self):
+        import tray
+        self.assertEqual(tray.summary(None)[0], 'Starting...')
+        self.assertEqual(tray.summary({'phase': 'worker_running'})[0], 'Active: looting within 2 m')
+        self.assertEqual(tray.summary({'phase': 'waiting_game', 'paused': True})[0], 'Paused')
+        line, detail = tray.summary({'phase': 'waiting_session', 'message': 'Unsupported game version 1.9.0.0na. x'})
+        self.assertEqual(line, 'Game version not supported')
+        self.assertTrue(detail.startswith('Unsupported game version'))
+        self.assertEqual(tray.summary({'phase': 'waiting_session', 'message': 'Preparing AutoLoot activation'})[1], '')
+
 if __name__ == '__main__':
     unittest.main()

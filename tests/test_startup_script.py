@@ -308,6 +308,27 @@ if (-not $refused) { throw 'Missing proofs were accepted' }
             self.run_script(folder, script)
             self.assertFalse((folder / 'evidence/qualification-calls.json').exists())
 
+    def test_start_with_windows_toggle_survives_setup(self):
+        with tempfile.TemporaryDirectory(prefix='autoloot-startup-toggle-') as temp:
+            folder = Path(temp)
+            script = self.sandbox(folder)
+            self.qualification_fixture(folder)
+            base_python = str(getattr(sys, '_base_executable', sys.executable)).replace("'", "''")
+            script += '''
+function Resume-AutoLoot { }
+Set-AutoLootStartup $PSScriptRoot $true
+if (-not (Test-Path -LiteralPath (Get-AutoLootStartupPath))) { throw 'Startup shortcut missing' }
+Set-AutoLootStartup $PSScriptRoot $false
+if (Test-Path -LiteralPath (Get-AutoLootStartupPath)) { throw 'Startup shortcut kept' }
+function Get-AutoLootPython { 'BASE_PYTHON' }
+Prepare-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json')
+Configure-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json')
+if (Test-Path -LiteralPath (Get-AutoLootStartupPath)) { throw 'Setup re-enabled start with Windows' }
+Set-AutoLootStartup $PSScriptRoot $true
+if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'evidence\\autoloot5m\\startup.disabled')) { throw 'Marker kept' }
+'''.replace('BASE_PYTHON', base_python)
+            self.run_script(folder, script)
+
     def test_hung_native_fixture_times_out_instead_of_blocking_setup(self):
         with tempfile.TemporaryDirectory(prefix='autoloot-fixture-timeout-') as temp:
             folder = Path(temp)
@@ -404,11 +425,15 @@ while time.monotonic()<deadline:
             try:
                 deadline = time.monotonic() + 5
                 for name in ('watch-status.json', 'status.json'):
-                    while not (evidence / name).exists():
-                        if time.monotonic() > deadline:
-                            self.fail('Owned process did not publish state')
-                        time.sleep(.02)
-                    json.loads((evidence / name).read_text())
+                    # The owned process may still be writing: wait for complete JSON.
+                    while True:
+                        try:
+                            json.loads((evidence / name).read_text())
+                            break
+                        except (OSError, ValueError):
+                            if time.monotonic() > deadline:
+                                self.fail('Owned process did not publish state')
+                            time.sleep(.02)
                 self.run_script(folder, script)
                 self.assertTrue((evidence / 'watch.pause').exists())
                 for child in children:
