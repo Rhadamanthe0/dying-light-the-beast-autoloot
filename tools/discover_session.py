@@ -19,7 +19,7 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 from inspect_native import Image
-from game_paths import locate_game
+from game_paths import locate_game, game_file_version
 import observe_runtime as observer
 from runtime_profile import PROFILE_181
 
@@ -80,6 +80,11 @@ def pointer_values(prefix):
     return result
 
 
+def unsupported_version(bin_path):
+    return ("Unsupported game version " + game_file_version(bin_path) + ". Installed DLL hash differs from reviewed builds. "
+            "This AutoLoot release supports only the Steam builds 1.7.1.0na and 1.8.1.0na; wait for a mod update.")
+
+
 def prepare_static():
     global BIN
     # The watcher keeps this module loaded while users can change game_path.
@@ -89,13 +94,13 @@ def prepare_static():
     image = Image(bin_path / GAME_DLL)
     game_hash=hashlib.sha256(image.data).hexdigest()
     if game_hash not in (HASHES["game"],PROFILE_181["hashes"]["game"]):
-        raise ValueError("Installed DLL hash differs from reviewed builds")
+        raise ValueError(unsupported_version(bin_path))
     hashes={"game":game_hash,"engine":digest(bin_path / ENGINE_DLL)}
     if hashes==PROFILE_181['hashes']:
         from discovery_181 import prepare_static_181
         return prepare_static_181(image,bin_path,hashes)
     if hashes!=HASHES:
-        raise ValueError("Installed DLL hash differs from reviewed builds")
+        raise ValueError(unsupported_version(bin_path))
     if image.pe.FILE_HEADER.Machine != 0x8664 or image.pe.OPTIONAL_HEADER.Magic != 0x20B:
         raise ValueError("Reviewed x64 PE required")
     guards = []

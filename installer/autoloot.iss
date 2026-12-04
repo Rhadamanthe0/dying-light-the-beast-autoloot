@@ -50,6 +50,7 @@ Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 [Icons]
 Name: "{group}\Pause AutoLoot"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\tools\control.py"" Pause"; WorkingDir: "{app}"; Check: ActivationEnabled
 Name: "{group}\Resume AutoLoot"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\tools\control.py"" Resume"; WorkingDir: "{app}"; Check: ActivationEnabled
+Name: "{group}\AutoLoot Status"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\tools\control.py"" Status"; WorkingDir: "{app}"
 Name: "{group}\Uninstall Better AutoLoot"; Filename: "{uninstallexe}"
 
 [UninstallDelete]
@@ -149,7 +150,7 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then begin
-    WizardForm.StatusLabel.Caption := 'Running offline checks. This may take a few minutes...';
+    WizardForm.StatusLabel.Caption := 'Checking installed files...';
     if not RunLifecycle(ExpandConstant('{app}\tools\manage.ps1'), 'Configure',
       ' -StatePath "' + StatePath + '"') then
       RaiseException('AutoLoot setup failed. See evidence\Configure-AutoLoot.log in the installation folder.');

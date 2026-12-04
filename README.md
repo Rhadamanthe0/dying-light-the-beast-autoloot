@@ -1,6 +1,6 @@
 # Better AutoLoot: Dying Light: The Beast
 
-Source version **1.4.0**. Automatically loot eligible corpses, ground items, inventory weapons, leftover loot bags and supported plant/container mechanisms within **2 metres**, with a **100 ms target interval**. No aiming or interaction key required.
+Source version **1.4.1**. Automatically loot eligible corpses, ground items, inventory weapons, leftover loot bags and supported plant/container mechanisms within **2 metres**, with a **100 ms target interval**. No aiming or interaction key required.
 
 Runs invisibly in the background, checks for the game every **10 seconds**, and stops looting when the game closes.
 
@@ -8,7 +8,8 @@ Runs invisibly in the background, checks for the game every **10 seconds**, and 
 
 1. Close the game.
 2. Download the setup EXE from [the latest release](https://github.com/Rhadamanthe0/dying-light-the-beast-autoloot/releases/latest) or the mod's Nexus Files tab.
-3. Run setup and allow a few minutes for its offline checks, then launch the game.
+3. Run setup (it takes under a minute), then launch the game.
+4. Check **Start menu → Better AutoLoot → AutoLoot Status** at any time to see whether AutoLoot is running.
 
 **No Python installation or Internet connection is needed during setup.** Everything is included. The download can be deleted afterward.
 
@@ -23,7 +24,8 @@ An update is installed silently after the game closes. The downloaded installer 
 ## Pause or uninstall
 
 - **Start menu → Better AutoLoot → Pause AutoLoot** pauses looting, including after Windows restarts.
-- **Resume AutoLoot** enables it again.
+- **Resume AutoLoot** enables it again (and starts AutoLoot if it is not running).
+- **AutoLoot Status** shows whether AutoLoot is running, waiting for the game, active or paused, and why it is not looting.
 - Uninstall through **Windows Settings → Apps → Better AutoLoot**, or its Start menu uninstall shortcut.
 
 ## Compatibility
@@ -47,9 +49,23 @@ For the next game update, follow the [profile qualification procedure](tools/DIA
 
 ## Troubleshooting
 
-Wait up to 10 seconds after loading a game and check that AutoLoot is not paused. If shutdown times out, wait before retrying; pending game calls must finish.
+**Is AutoLoot running?** Open **Start menu → All apps → Better AutoLoot → AutoLoot Status** (or type "AutoLoot Status" in the Start menu search). It reports one of:
 
-Logs are in the installed folder: `evidence\Configure-AutoLoot.log` for setup and `evidence\autoloot5m\watch.log` for startup errors. If Steam detection fails, copy `autoloot.local.example.json` to `autoloot.local.json` there and set `game_path` to the game's installation folder.
+| Status | Meaning | What to do |
+| --- | --- | --- |
+| Waiting for Dying Light: The Beast to start | Running; the game is not open | Launch the game |
+| Waiting for a loaded game session | The game is open but no save is loaded yet | Load a save and move around for up to 10 seconds |
+| Active | Looting | Nothing |
+| Paused | You paused it | Use **Resume AutoLoot** |
+| Not running | The background watcher is stopped | Use **Resume AutoLoot**, or sign out and back in |
+| Detail: Unsupported game version … | Your game build is not supported by this release (for example a newer patch, or a non-Steam copy) | Wait for a mod update; check the mod page |
+
+Other problems:
+
+- **Setup failed**: the reason is in `evidence\Configure-AutoLoot.log` in the installation folder (`%LOCALAPPDATA%\Programs\Better AutoLoot` by default).
+- **Steam library not found**: copy `autoloot.local.example.json` to `autoloot.local.json` in the installation folder and set `game_path` to the game's installation folder (the one containing `ph_ft`).
+- **Run the game and AutoLoot under the same Windows account**, without running the game as administrator.
+- If a pause or shutdown times out, wait a few seconds before retrying; pending game calls must finish.
 
 <details>
 <summary>Building and publishing releases</summary>
@@ -61,7 +77,7 @@ python tools/build_installer.py --stage-only
 python tools/build_installer.py --iscc "C:\path\to\ISCC.exe"
 ```
 
-Both commands stage a fresh embedded runtime and run the native fixture separately for both game profiles. `--stage-only` stops before installer compilation. Neither command installs or starts AutoLoot. Build reports are saved under `.build/reports`; the full build produces `dist/BetterAutoLoot-Setup-1.4.0.exe`.
+Both commands stage a fresh embedded runtime and run the native fixture separately for both game profiles. `--stage-only` stops before installer compilation. Neither command installs or starts AutoLoot. Build reports are saved under `.build/reports`; the full build produces `dist/BetterAutoLoot-Setup-1.4.1.exe`. The two qualification proofs from this build are packaged in `evidence/`, so setup only checks that they match the installed sources instead of re-running the fixture.
 
 The release workflow requires the repository secret `AUTOLOOT_UPDATE_SIGNING_KEY` to sign the update manifest. Keep that private key outside the source tree. Update `VERSION` in `tools/mod_version.py`, commit, and push the matching `vMAJOR.MINOR.PATCH` tag. GitHub builds, tests and publishes the installer automatically. **Actions → Build and publish installer → Run workflow** rebuilds an existing tag.
 

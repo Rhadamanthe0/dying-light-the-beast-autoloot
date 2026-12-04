@@ -169,6 +169,55 @@ function Prepare-AutoLoot([string]$InstallationRoot, [string]$InstallerStatePath
        no_auto_start = [bool]$SkipAutoStart } | ConvertTo-Json | Set-Content -LiteralPath $InstallerStatePath -Encoding utf8
 }
 
+$AutoLootQualificationCheck = @'
+import json,sys
+sys.path.insert(0,sys.argv[1])
+try:
+    import autoloot_runtime as runtime
+    for name in sys.argv[2:]:
+        profile=runtime.profile_by_name(name)
+        path=runtime.qualification_path(profile)
+        if not path.is_file():raise ValueError('No qualification evidence yet for '+name)
+        proof=json.loads(path.read_text(encoding='utf-8'))
+        binding=runtime.qualification_binding(profile)
+        cases=proof.get('cases')
+        if (proof.get('passed') is not True or proof.get('mode')!='owned_runtime_fixture_no_game_access'
+            or proof.get('live_executed') is not False or proof.get('errors')!=[]
+            or not isinstance(cases,list) or len(cases)!=158
+            or any(not isinstance(case,dict) or case.get('passed') is not True for case in cases)
+            or proof.get('host_tests',{}).get('passed') is not True
+            or any(proof.get(key)!=value for key,value in binding.items())):
+            raise ValueError('Qualification evidence differs from installed sources: '+name)
+except Exception as error:
+    print(type(error).__name__+': '+str(error));sys.exit(1)
+'@
+
+function Test-AutoLootQualification([string]$Python, [string]$InstallationRoot, [string[]]$Profiles) {
+    & $Python -B -c $AutoLootQualificationCheck (Join-Path $InstallationRoot 'tools') @Profiles | ForEach-Object { Write-Host $_ }
+    return $LASTEXITCODE -eq 0
+}
+
+function Invoke-AutoLootNativeFixture([string]$Python, [string]$InstallationRoot, [string]$ProfileId, [int]$TimeoutSeconds = 600) {
+    $evidence = Join-Path $InstallationRoot 'evidence'
+    New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+    $output = Join-Path $evidence ('Fixture-' + $ProfileId + '.log')
+    $errors = Join-Path $evidence ('Fixture-' + $ProfileId + '.err.log')
+    $arguments = '-B "' + (Join-Path $InstallationRoot 'tools\autoloot_runtime.py') + '" --dummy --profile ' + $ProfileId
+    $process = Start-Process -FilePath $Python -ArgumentList $arguments -WorkingDirectory $InstallationRoot -WindowStyle Hidden `
+        -RedirectStandardOutput $output -RedirectStandardError $errors -PassThru
+    # Keep the handle so ExitCode stays readable after exit on Windows PowerShell 5.1.
+    $process.Handle | Out-Null
+    if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+        # Only the fixture and its own disposable child are stopped; the game is never touched.
+        & "$env:SystemRoot\System32\taskkill.exe" /PID $process.Id /T /F | Out-Null
+        throw ('Offline checks failed for ' + $ProfileId + ': no result after ' + $TimeoutSeconds + ' seconds. See ' + $output + '.')
+    }
+    $process.WaitForExit()
+    if ($process.ExitCode -ne 0) {
+        throw ('Offline checks failed for ' + $ProfileId + '. See ' + $output + '.')
+    }
+}
+
 function Configure-AutoLoot([string]$InstallationRoot, [string]$InstallerStatePath, [switch]$SkipAutoStart) {
     if (-not $InstallerStatePath -or -not (Test-Path -LiteralPath $InstallerStatePath -PathType Leaf)) {
         throw 'Installer preparation state is missing. Run the installer again.'
@@ -177,31 +226,23 @@ function Configure-AutoLoot([string]$InstallationRoot, [string]$InstallerStatePa
     if ($state.version -ne 1 -or $state.root -ne [IO.Path]::GetFullPath($InstallationRoot) -or
         $state.no_auto_start -ne [bool]$SkipAutoStart) { throw 'Installer preparation state does not match this installation.' }
     $python = Get-AutoLootPython $InstallationRoot
-    foreach ($profile in @('1.7.1.0na', '1.8.1.0na')) {
-        & $python (Join-Path $InstallationRoot 'tools\autoloot_runtime.py') --dummy --profile $profile
-        if ($LASTEXITCODE -ne 0) { throw ('Offline checks failed for ' + $profile + '. See the installation log.') }
+    $profiles = @('1.7.1.0na', '1.8.1.0na')
+    # The release build ships proofs from its own owned-fixture run. Setup only
+    # re-runs the native fixture for a profile whose proof is missing or stale
+    # (source installs), and never waits on it without a deadline.
+    foreach ($profile in $profiles) {
+        if (Test-AutoLootQualification $python $InstallationRoot @($profile)) {
+            Write-Host ('Offline checks: packaged qualification matches installed sources for ' + $profile + '.')
+            continue
+        }
+        Write-Host ('Offline checks: running the native fixture for ' + $profile + '...')
+        Invoke-AutoLootNativeFixture $python $InstallationRoot $profile
     }
     # Les deux preuves locales doivent correspondre aux sources installées.
     # Une qualification hors jeu ne remplace pas les gardes actives en partie.
-    $qualificationCheck = @'
-import json,sys
-sys.path.insert(0,sys.argv[1])
-import autoloot_runtime as runtime
-for name in ('1.7.1.0na','1.8.1.0na'):
-    profile=runtime.profile_by_name(name)
-    proof=json.loads(runtime.qualification_path(profile).read_text(encoding='utf-8'))
-    binding=runtime.qualification_binding(profile)
-    cases=proof.get('cases')
-    if (proof.get('passed') is not True or proof.get('mode')!='owned_runtime_fixture_no_game_access'
-        or proof.get('live_executed') is not False or proof.get('errors')!=[]
-        or not isinstance(cases,list) or len(cases)!=158
-        or any(not isinstance(case,dict) or case.get('passed') is not True for case in cases)
-        or proof.get('host_tests',{}).get('passed') is not True
-        or any(proof.get(key)!=value for key,value in binding.items())):
-        raise ValueError('Qualification evidence differs from installed sources: '+name)
-'@
-    & $python -B -c $qualificationCheck (Join-Path $InstallationRoot 'tools')
-    if ($LASTEXITCODE -ne 0) { throw 'Offline checks failed: missing or stale qualification evidence. See the installation log.' }
+    if (-not (Test-AutoLootQualification $python $InstallationRoot $profiles)) {
+        throw 'Offline checks failed: missing or stale qualification evidence. See the installation log.'
+    }
     if ($SkipAutoStart) {
         Write-Host 'Offline checks passed. Automatic startup is disabled; AutoLoot remains paused.'
         return

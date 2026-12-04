@@ -231,13 +231,25 @@ def qualify(stage, downloads, logs, report):
             'core_sha256': proof['core_sha256'], 'fixture_sha256': proof['fixture_sha256']}
 
 
+PACKAGED_PROOFS = ('autoloot-runtime-dummy.json', 'autoloot-runtime-dummy-' + PROFILE_181['id'] + '.json')
+
+
 def clean_generated(stage):
     # Stage is a newly created UUID directory. Never remove source/user data.
     for target in list(stage.rglob('__pycache__')):
         shutil.rmtree(inside(stage, target))
     evidence = stage / 'evidence'
     if evidence.exists():
-        shutil.rmtree(inside(stage, evidence))
+        # The build's owned-fixture proofs ship with the payload, so setup only
+        # checks their binding to the installed sources instead of re-running
+        # several minutes of Frida fixture cases on each player's computer.
+        for target in list(evidence.iterdir()):
+            if target.name in PACKAGED_PROOFS and target.is_file():
+                continue
+            if target.is_dir():
+                shutil.rmtree(inside(stage, target))
+            else:
+                inside(stage, target).unlink()
     if any(stage.rglob('*.pyc')) or (stage / '.venv').exists() or (stage / '.deps').exists():
         raise ValueError('Generated caches or source environments remain in payload')
 

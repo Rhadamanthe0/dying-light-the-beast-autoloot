@@ -267,6 +267,44 @@ Uninstall-AutoLoot $PSScriptRoot -SkipAutoStart
             self.assertEqual(json.loads((folder/'evidence/qualification-calls.json').read_text()),
                              ['1.7.1.0na','1.8.1.0na'])
 
+    def test_packaged_proofs_skip_the_native_fixture(self):
+        with tempfile.TemporaryDirectory(prefix='autoloot-packaged-proofs-') as temp:
+            folder = Path(temp)
+            script = self.sandbox(folder)
+            self.qualification_fixture(folder)
+            base_python = str(getattr(sys, '_base_executable', sys.executable))
+            # Stand in for the release build, which ships both proofs in evidence.
+            for profile in ('1.7.1.0na', '1.8.1.0na'):
+                subprocess.run([base_python, str(folder / 'tools/autoloot_runtime.py'), '--dummy', '--profile', profile],
+                               check=True, timeout=30)
+            (folder / 'evidence/qualification-calls.json').unlink()
+            script += f"function Get-AutoLootPython {{ '{base_python.replace(chr(39), chr(39) * 2)}' }}\n" + '''
+function Register-AutoLootStartup { }
+function Resume-AutoLoot { }
+Prepare-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json')
+Configure-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json')
+'''
+            self.run_script(folder, script)
+            self.assertFalse((folder / 'evidence/qualification-calls.json').exists())
+
+    def test_hung_native_fixture_times_out_instead_of_blocking_setup(self):
+        with tempfile.TemporaryDirectory(prefix='autoloot-fixture-timeout-') as temp:
+            folder = Path(temp)
+            script = self.sandbox(folder)
+            (folder / 'tools/autoloot_runtime.py').write_text('import time\ntime.sleep(60)\n')
+            base_python = str(getattr(sys, '_base_executable', sys.executable)).replace("'", "''")
+            script += f"$python = '{base_python}'\n" + '''
+$refused = $false
+try { Invoke-AutoLootNativeFixture $python $PSScriptRoot '1.8.1.0na' 2 } catch {
+    if ($_ -notlike '*no result after 2 seconds*') { throw }
+    $refused = $true
+}
+if (-not $refused) { throw 'A hung fixture was not stopped' }
+'''
+            started = time.monotonic()
+            self.run_script(folder, script)
+            self.assertLess(time.monotonic() - started, 14)
+
     def test_second_profile_failure_missing_or_stale_proof_never_activates(self):
         for failure in ('exit','missing','profile_id','core_sha256','fixture_sha256','host','case'):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory(prefix='autoloot-second-profile-refusal-') as temp:
