@@ -100,6 +100,15 @@ jobs:
           if (-not (Test-Path -LiteralPath $stage -PathType Container)) { throw 'Built payload directory not found' }
           "installer=$installer" >> $env:GITHUB_OUTPUT
           "stage=$stage" >> $env:GITHUB_OUTPUT
+      - name: Block automatic update checks
+        # Sinon le watcher de la version précédente trouve la dernière publication sur GitHub et
+        # l'installe tout seul pendant le test, à la place de l'installeur construit ici.
+        run: |
+          $hosts = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
+          Add-Content -LiteralPath $hosts -Value "`r`n0.0.0.0 api.github.com" -Encoding ascii
+          ipconfig /flushdns | Out-Null
+          try { Invoke-WebRequest -Uri 'https://api.github.com/' -TimeoutSec 10 | Out-Null; throw 'api.github.com is still reachable' }
+          catch { if ($_.Exception.Message -eq 'api.github.com is still reachable') { throw } }
       - name: Record clean state
         run: ./.github/scripts/InstallerLifecycle.ps1 -Phase Baseline -WorkDir $env:LIFECYCLE_DIR
       - name: Install previous release ${{ steps.previous.outputs.version }}
