@@ -38,7 +38,8 @@ SolidCompression=yes
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputName}
 UninstallDisplayName={#AppTitle}
-UninstallDisplayIcon={app}\runtime\pythonw.exe
+UninstallDisplayIcon={app}\tools\tray-idle.ico
+SetupIconFile={#PayloadDir}\tools\tray-idle.ico
 CloseApplications=no
 RestartApplications=no
 SetupLogging=yes
@@ -48,9 +49,20 @@ Source: "{#PayloadDir}\tools\manage.ps1"; Flags: dontcopy
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Pause AutoLoot"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\tools\control.py"" Pause"; WorkingDir: "{app}"; Check: ActivationEnabled
-Name: "{group}\Resume AutoLoot"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\tools\control.py"" Resume"; WorkingDir: "{app}"; Check: ActivationEnabled
-Name: "{group}\Uninstall Better AutoLoot"; Filename: "{uninstallexe}"
+Name: "{group}\Better AutoLoot"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\tools\control.py"" Start"; WorkingDir: "{app}"; IconFilename: "{app}\tools\tray-idle.ico"; Check: ActivationEnabled
+
+[InstallDelete]
+; Clean replacement: no file from an earlier version survives an update.
+; The watcher is stopped in PrepareToInstall before this runs; user pause markers in evidence\autoloot5m are kept.
+Type: filesandordirs; Name: "{app}\tools"
+Type: filesandordirs; Name: "{app}\runtime"
+Type: files; Name: "{app}\evidence\autoloot-runtime-dummy*.json"
+Type: files; Name: "{app}\evidence\Fixture-*.log"
+; Shortcuts from 1.4.0 and earlier: one launcher replaces them; the tray icon does the rest.
+Type: files; Name: "{group}\Pause AutoLoot.lnk"
+Type: files; Name: "{group}\Resume AutoLoot.lnk"
+Type: files; Name: "{group}\AutoLoot Status.lnk"
+Type: files; Name: "{group}\Uninstall Better AutoLoot.lnk"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\evidence"
@@ -149,7 +161,7 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then begin
-    WizardForm.StatusLabel.Caption := 'Running offline checks. This may take a few minutes...';
+    WizardForm.StatusLabel.Caption := 'Checking installed files...';
     if not RunLifecycle(ExpandConstant('{app}\tools\manage.ps1'), 'Configure',
       ' -StatePath "' + StatePath + '"') then
       RaiseException('AutoLoot setup failed. See evidence\Configure-AutoLoot.log in the installation folder.');

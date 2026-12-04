@@ -98,9 +98,8 @@ def prepare(session_path=None,duration=0,pid=None,ground_items=False,max_dispatc
     static=static_proof()
     trial=make_trial_181(static['profile'],duration,diagnostic_only,'corpses' if trial_category is None else trial_category,max_dispatches) if trial_181 else None
     require_live_profile(static['profile'],trial,'trial-181' if trial else 'resident')
-    qualification=json.loads(qualification_path(static['profile']).read_text())
-    if qualification.get('passed') is not True or any(qualification.get(key)!=static[key] for key in ('profile_id','profile_sha256','core_sha256','fixture_sha256')):
-        raise ValueError('Current runtime has no matching successful owned-fixture qualification; run --dummy')
+    # The owned-fixture qualification runs in CI on every build; the player's
+    # copy no longer needs a local proof file to start (it was only a copy of CI).
     current=discovery.validate_session(session_path,max_age_seconds=120) if session_path else discovery.discover(pid)
     if not current.get('ready'):raise ValueError('Current local player not ready')
     game=current['modules']['game'];engine=current['modules']['engine'];identity=current['process_identity'];chain=current['chain']

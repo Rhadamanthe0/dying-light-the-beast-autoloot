@@ -1,6 +1,6 @@
 # Better AutoLoot: Dying Light: The Beast
 
-Source version **1.4.0**. Automatically loot eligible corpses, ground items, inventory weapons, leftover loot bags and supported plant/container mechanisms within **2 metres**, with a **100 ms target interval**. No aiming or interaction key required.
+Source version **1.4.1**. Automatically loot eligible corpses, ground items, inventory weapons, leftover loot bags and supported plant/container mechanisms within **2 metres**, with a **100 ms target interval**. No aiming or interaction key required.
 
 Runs invisibly in the background, checks for the game every **10 seconds**, and stops looting when the game closes.
 
@@ -8,7 +8,8 @@ Runs invisibly in the background, checks for the game every **10 seconds**, and 
 
 1. Close the game.
 2. Download the setup EXE from [the latest release](https://github.com/Rhadamanthe0/dying-light-the-beast-autoloot/releases/latest) or the mod's Nexus Files tab.
-3. Run setup and allow a few minutes for its offline checks, then launch the game.
+3. Run setup (it takes under a minute), then launch the game.
+4. Look for the AutoLoot icon in the notification area, at the bottom right of the taskbar (click **^** if it is hidden). Hover or click it to see whether AutoLoot is running.
 
 **No Python installation or Internet connection is needed during setup.** Everything is included. The download can be deleted afterward.
 
@@ -20,11 +21,12 @@ At Windows sign-in, the watcher checks GitHub for a newer stable release, then c
 
 An update is installed silently after the game closes. The downloaded installer must match a release manifest signed by the mod's pinned update key. Updates preserve a manual pause and the installation folder. Unsupported game updates still require a qualified compatibility profile.
 
-## Pause or uninstall
+## Status, start with Windows, quit, uninstall
 
-- **Start menu → Better AutoLoot → Pause AutoLoot** pauses looting, including after Windows restarts.
-- **Resume AutoLoot** enables it again.
-- Uninstall through **Windows Settings → Apps → Better AutoLoot**, or its Start menu uninstall shortcut.
+- **Notification-area icon**: shows the status. Its menu has **Start with Windows** (tick or untick), **Open log folder** and **Quit**.
+- **Start menu → Better AutoLoot** starts it again after **Quit**.
+- **Quit** stops looting until you start it again or, if **Start with Windows** is ticked, until the next Windows sign-in. Updates keep your **Start with Windows** choice.
+- Uninstall through **Windows Settings → Apps → Better AutoLoot**.
 
 ## Compatibility
 
@@ -47,9 +49,22 @@ For the next game update, follow the [profile qualification procedure](tools/DIA
 
 ## Troubleshooting
 
-Wait up to 10 seconds after loading a game and check that AutoLoot is not paused. If shutdown times out, wait before retrying; pending game calls must finish.
+**Is AutoLoot running?** Hover or click the AutoLoot icon in the notification area (bottom right of the taskbar; click **^** if it is hidden). No icon means it is not running: start it from **Start menu → Better AutoLoot**. The icon shows one of:
 
-Logs are in the installed folder: `evidence\Configure-AutoLoot.log` for setup and `evidence\autoloot5m\watch.log` for startup errors. If Steam detection fails, copy `autoloot.local.example.json` to `autoloot.local.json` there and set `game_path` to the game's installation folder.
+| Status | Meaning | What to do |
+| --- | --- | --- |
+| Waiting for the game | Running; the game is not open | Launch the game |
+| Game detected, waiting for a loaded save | The game is open but no save is loaded yet | Load a save and move around for up to 10 seconds |
+| Active: looting within 2 m | Looting | Nothing |
+| Paused | Looting paused (for example during an update) | Start it from **Start menu → Better AutoLoot** |
+| Game version not supported (warning icon and notification) | Your game build is not supported by this release (for example a newer patch, or a non-Steam copy) | Wait for a mod update; check the mod page |
+
+Other problems:
+
+- **Setup failed**: the reason is in `evidence\Configure-AutoLoot.log` in the installation folder (`%LOCALAPPDATA%\Programs\Better AutoLoot` by default).
+- **Steam library not found**: copy `autoloot.local.example.json` to `autoloot.local.json` in the installation folder and set `game_path` to the game's installation folder (the one containing `ph_ft`).
+- **Run the game and AutoLoot under the same Windows account**, without running the game as administrator.
+- If a pause or shutdown times out, wait a few seconds before retrying; pending game calls must finish.
 
 <details>
 <summary>Building and publishing releases</summary>
@@ -61,7 +76,7 @@ python tools/build_installer.py --stage-only
 python tools/build_installer.py --iscc "C:\path\to\ISCC.exe"
 ```
 
-Both commands stage a fresh embedded runtime and run the native fixture separately for both game profiles. `--stage-only` stops before installer compilation. Neither command installs or starts AutoLoot. Build reports are saved under `.build/reports`; the full build produces `dist/BetterAutoLoot-Setup-1.4.0.exe`.
+Both commands stage a fresh embedded runtime and run the native fixture separately for both game profiles. `--stage-only` stops before installer compilation. Neither command installs or starts AutoLoot. Build reports are saved under `.build/reports`; the full build produces `dist/BetterAutoLoot-Setup-1.4.1.exe`. The native fixture runs only at build time and in CI; neither setup nor the mod re-runs or requires it on the player's computer.
 
 The release workflow requires the repository secret `AUTOLOOT_UPDATE_SIGNING_KEY` to sign the update manifest. Keep that private key outside the source tree. Update `VERSION` in `tools/mod_version.py`, commit, and push the matching `vMAJOR.MINOR.PATCH` tag. GitHub builds, tests and publishes the installer automatically. **Actions → Build and publish installer → Run workflow** rebuilds an existing tag.
 

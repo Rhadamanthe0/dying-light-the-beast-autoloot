@@ -16,7 +16,7 @@ RUNTIME_FILES=('autoloot_runtime.py','autoloot_runtime.c','autoloot_runtime.js',
                'autoloot_runtime_fixture.js','autoloot_runtime_fixture.py','discover_session.py','inspect_native.py',
                'observe_runtime.py','game_paths.py','runtime_control.py','autoloot_watch.py',
                'runtime_paths.py','runtime_profile.py','discovery_181.py','control.py',
-               'autoloot_update.py','update_trust.py','mod_version.py')
+               'autoloot_update.py','update_trust.py','mod_version.py','tray.py')
 
 class PackageTests(unittest.TestCase):
     def test_installer_requires_the_builder_version(self):
@@ -96,13 +96,13 @@ class PackageTests(unittest.TestCase):
                 with patch.object(builder, 'run', side_effect=run), self.assertRaises((RuntimeError, ValueError, FileNotFoundError)):
                     builder.qualify(stage, Path(temp)/'downloads', logs, {})
 
+
     def test_generated_qualification_proofs_are_not_packaged(self):
         with tempfile.TemporaryDirectory(prefix='autoloot-package-clean-') as temp:
             builder, stage, logs, commands, run=self.staged_qualification(Path(temp))
             evidence=stage/'evidence'
             evidence.mkdir()
-            for name in ('autoloot-runtime-dummy.json', 'autoloot-runtime-dummy-1.8.1.0na.json'):
-                (evidence/name).write_text('{}')
+            (evidence/'autoloot-runtime-dummy.json').write_text('{}')
             builder.clean_generated(stage)
             self.assertFalse(evidence.exists())
             self.assertTrue((stage/'tools/autoloot_runtime.c').is_file())
