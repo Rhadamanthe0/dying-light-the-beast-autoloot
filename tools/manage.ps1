@@ -218,7 +218,7 @@ function Invoke-AutoLootNativeFixture([string]$Python, [string]$InstallationRoot
     }
 }
 
-function Configure-AutoLoot([string]$InstallationRoot, [string]$InstallerStatePath, [switch]$SkipAutoStart) {
+function Configure-AutoLoot([string]$InstallationRoot, [string]$InstallerStatePath, [switch]$SkipAutoStart, [switch]$AllowNativeFixture) {
     if (-not $InstallerStatePath -or -not (Test-Path -LiteralPath $InstallerStatePath -PathType Leaf)) {
         throw 'Installer preparation state is missing. Run the installer again.'
     }
@@ -227,21 +227,21 @@ function Configure-AutoLoot([string]$InstallationRoot, [string]$InstallerStatePa
         $state.no_auto_start -ne [bool]$SkipAutoStart) { throw 'Installer preparation state does not match this installation.' }
     $python = Get-AutoLootPython $InstallationRoot
     $profiles = @('1.7.1.0na', '1.8.1.0na')
-    # The release build ships proofs from its own owned-fixture run. Setup only
-    # re-runs the native fixture for a profile whose proof is missing or stale
-    # (source installs), and never waits on it without a deadline.
-    foreach ($profile in $profiles) {
-        if (Test-AutoLootQualification $python $InstallationRoot @($profile)) {
-            Write-Host ('Offline checks: packaged qualification matches installed sources for ' + $profile + '.')
-            continue
+    # Release setup relies on CI: the build ships its owned-fixture proofs and
+    # setup only checks they match the installed files. Only a source checkout
+    # (Install action) generates missing proofs, and never without a deadline.
+    if ($AllowNativeFixture) {
+        foreach ($profile in $profiles) {
+            if (-not (Test-AutoLootQualification $python $InstallationRoot @($profile))) {
+                Write-Host ('Offline checks: running the native fixture for ' + $profile + '...')
+                Invoke-AutoLootNativeFixture $python $InstallationRoot $profile
+            }
         }
-        Write-Host ('Offline checks: running the native fixture for ' + $profile + '...')
-        Invoke-AutoLootNativeFixture $python $InstallationRoot $profile
     }
     # Les deux preuves locales doivent correspondre aux sources installées.
     # Une qualification hors jeu ne remplace pas les gardes actives en partie.
     if (-not (Test-AutoLootQualification $python $InstallationRoot $profiles)) {
-        throw 'Offline checks failed: missing or stale qualification evidence. See the installation log.'
+        throw 'Offline checks failed: missing or stale qualification evidence. Reinstall with the official setup. See the installation log.'
     }
     if ($SkipAutoStart) {
         Write-Host 'Offline checks passed. Automatic startup is disabled; AutoLoot remains paused.'
@@ -281,7 +281,7 @@ function Install-AutoLoot([string]$InstallationRoot) {
     }
     & $python -m pip install --disable-pip-version-check -r (Join-Path $InstallationRoot 'requirements.txt')
     if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
-    Configure-AutoLoot $InstallationRoot $installerState -SkipAutoStart:$NoAutoStart
+    Configure-AutoLoot $InstallationRoot $installerState -SkipAutoStart:$NoAutoStart -AllowNativeFixture
 }
 
 function Uninstall-AutoLoot([string]$InstallationRoot, [switch]$SkipAutoStart) {

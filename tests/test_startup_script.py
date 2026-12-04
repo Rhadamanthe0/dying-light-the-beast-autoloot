@@ -30,7 +30,7 @@ class StartupScriptTests(unittest.TestCase):
         shutil.copy2(ROOT / 'tools/manage.ps1', folder / 'tools/manage.ps1')
         return ". (Join-Path $PSScriptRoot 'tools/manage.ps1')\nfunction Get-AutoLootStartupPath { Join-Path $PSScriptRoot 'test-startup.lnk' }\n"
 
-    def qualification_fixture(self, folder, failure=None):
+    def qualification_fixture(self, folder, failure=None, pregenerate=True):
         # Réutiliser les vrais liens profil/sources ; simuler seulement la
         # frontière des essais natifs dans ces scénarios de déploiement isolés.
         source=(ROOT/'tools/autoloot_runtime.py').read_text(encoding='utf-8')
@@ -71,6 +71,11 @@ if __name__=='__main__':
     qualification_path(profile).write_text(json.dumps(proof),encoding='utf-8')
 '''.replace('FAILURE',repr(failure))
         (folder/'tools/autoloot_runtime.py').write_text(fixture,encoding='utf-8')
+        if pregenerate:
+            # Stand in for the release build, which ships both proofs in evidence.
+            for profile in ('1.7.1.0na', '1.8.1.0na'):
+                subprocess.run([str(getattr(sys, '_base_executable', sys.executable)), str(folder/'tools/autoloot_runtime.py'),
+                                '--dummy', '--profile', profile], timeout=30, check=False)
 
     def test_real_shortcut_roundtrip_and_foreign_shortcut_refused(self):
         with tempfile.TemporaryDirectory(prefix='autoloot-startup-') as temp:
@@ -273,16 +278,32 @@ Uninstall-AutoLoot $PSScriptRoot -SkipAutoStart
             script = self.sandbox(folder)
             self.qualification_fixture(folder)
             base_python = str(getattr(sys, '_base_executable', sys.executable))
-            # Stand in for the release build, which ships both proofs in evidence.
-            for profile in ('1.7.1.0na', '1.8.1.0na'):
-                subprocess.run([base_python, str(folder / 'tools/autoloot_runtime.py'), '--dummy', '--profile', profile],
-                               check=True, timeout=30)
             (folder / 'evidence/qualification-calls.json').unlink()
             script += f"function Get-AutoLootPython {{ '{base_python.replace(chr(39), chr(39) * 2)}' }}\n" + '''
 function Register-AutoLootStartup { }
 function Resume-AutoLoot { }
 Prepare-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json')
 Configure-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json')
+'''
+            self.run_script(folder, script)
+            self.assertFalse((folder / 'evidence/qualification-calls.json').exists())
+
+    def test_release_setup_without_proofs_refuses_fast_without_fixture(self):
+        with tempfile.TemporaryDirectory(prefix='autoloot-missing-proofs-') as temp:
+            folder = Path(temp)
+            script = self.sandbox(folder)
+            self.qualification_fixture(folder, pregenerate=False)
+            base_python = str(getattr(sys, '_base_executable', sys.executable)).replace("'", "''")
+            script += f"function Get-AutoLootPython {{ '{base_python}' }}\n" + '''
+function Register-AutoLootStartup { throw 'Startup must not be registered' }
+function Resume-AutoLoot { throw 'Watcher must not be started' }
+Prepare-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json')
+$refused = $false
+try { Configure-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json') } catch {
+    if ($_ -notlike '*Offline checks failed*') { throw }
+    $refused = $true
+}
+if (-not $refused) { throw 'Missing proofs were accepted' }
 '''
             self.run_script(folder, script)
             self.assertFalse((folder / 'evidence/qualification-calls.json').exists())

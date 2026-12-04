@@ -53,6 +53,14 @@ Name: "{group}\Resume AutoLoot"; Filename: "{app}\runtime\pythonw.exe"; Paramete
 Name: "{group}\AutoLoot Status"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\tools\control.py"" Status"; WorkingDir: "{app}"
 Name: "{group}\Uninstall Better AutoLoot"; Filename: "{uninstallexe}"
 
+[InstallDelete]
+; Clean replacement: no file from an earlier version survives an update.
+; The watcher is stopped in PrepareToInstall before this runs; user pause markers in evidence\autoloot5m are kept.
+Type: filesandordirs; Name: "{app}\tools"
+Type: filesandordirs; Name: "{app}\runtime"
+Type: files; Name: "{app}\evidence\autoloot-runtime-dummy*.json"
+Type: files; Name: "{app}\evidence\Fixture-*.log"
+
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\evidence"
 Type: filesandordirs; Name: "{app}\runtime"
