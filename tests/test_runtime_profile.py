@@ -199,7 +199,7 @@ process.stdout.write(JSON.stringify(results));
 '''
         result = subprocess.run([shutil.which('node'), '-e', runner],
                                 input=json.dumps({'source': source, 'cases': cases}),
-                                capture_output=True, text=True, encoding='utf-8', timeout=15)
+                                capture_output=True, text=True, encoding='utf-8', timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 

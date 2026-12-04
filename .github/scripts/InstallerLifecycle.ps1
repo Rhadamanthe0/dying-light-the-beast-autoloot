@@ -192,6 +192,9 @@ $PersistencePattern = '\\(Run|RunOnce|RunServices|RunServicesOnce|RunNotificatio
 $PackagedAppPattern = 'AppX[0-9a-z]{32}|_8wekyb3d8bbwe|\\WindowsApps\\|\\Extensions\\ContractId(\\|$|\t)|\\CurrentVersion\\(AppModel|AppContainer)(\\|$|\t)'
 # Dossier temporaire que le désinstalleur Inno Setup ne peut pas supprimer pendant qu'il s'exécute.
 $InnoUninstallTempPattern = '\\is-[0-9A-Z]+-uninstall\.tmp$'
+# Dossiers de données créés en tâche de fond par des logiciels de l'image du runner (Firefox, ses mises à jour),
+# sans lien avec le mod, qui ne lance aucun navigateur.
+$RunnerDataPattern = '\\AppData\\(Local|Roaming|LocalLow)\\Mozilla$'
 
 function Get-EntryPath([string]$Entry) { ($Entry -split "`t")[1] }
 
@@ -228,6 +231,7 @@ function Get-EntryVerdict([string]$Entry, [string]$Value, [string]$Mention, $Pac
     $kind = $Entry.Substring(0, 1)
     $path = Get-EntryPath $Entry
     if ($kind -eq 'F' -and $path -match $InnoUninstallTempPattern) { return 'trace' }
+    if ($kind -eq 'F' -and $path -match $RunnerDataPattern) { return 'trace' }
     if ($kind -notin @('K', 'V')) { return 'leftover' }
     $text = $Entry + "`t" + $Value
     if ($text -match $PackagedAppPattern -or ($kind -eq 'K' -and $PackagedKeys.Contains($path))) { return 'windows' }
