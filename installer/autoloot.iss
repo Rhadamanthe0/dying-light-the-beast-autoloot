@@ -206,10 +206,36 @@ begin
     SuppressibleMsgBox('This folder is not a recognized Better AutoLoot installation.', mbError, MB_OK, IDOK);
 end;
 
+// Windows remembers each notification-area icon under NotifyIconSettings, keyed by an
+// opaque number, with the path of the program that showed it. Remove ours.
+procedure DeleteTrayIconSettings;
+var
+  Names: TArrayOfString;
+  I: Integer;
+  Prefix, Executable: String;
+begin
+  Prefix := AddBackslash(ExpandConstant('{app}'));
+  if not RegGetSubkeyNames(HKEY_CURRENT_USER, 'Control Panel\NotifyIconSettings', Names) then exit;
+  for I := 0 to GetArrayLength(Names) - 1 do
+    if RegQueryStringValue(HKEY_CURRENT_USER, 'Control Panel\NotifyIconSettings\' + Names[I],
+      'ExecutablePath', Executable) then
+      if CompareText(Copy(Executable, 1, Length(Prefix)), Prefix) = 0 then
+        RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER, 'Control Panel\NotifyIconSettings\' + Names[I]);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then begin
     if not RunLifecycle(ExpandConstant('{app}\tools\manage.ps1'), 'Uninstall', '') then
       RaiseException('AutoLoot could not stop safely. Wait and retry uninstalling. No running process was forced to close.');
+  end;
+  if CurUninstallStep = usPostUninstall then begin
+    // Windows records our startup shortcut on its own: the "new startup app" notification
+    // and the user's on/off choice in Task Manager. Remove both traces with the shortcut.
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\RunNotification',
+      'StartupTNotiBetter AutoLoot.lnk');
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder',
+      'Better AutoLoot.lnk');
+    DeleteTrayIconSettings;
   end;
 end;
