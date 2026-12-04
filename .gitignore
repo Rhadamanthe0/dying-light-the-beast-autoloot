@@ -27,6 +27,11 @@
 !/tools/runtime_profile.py
 !/tools/discovery_181.py
 !/tools/control.py
+!/tools/tray.py
+!/tools/tray-idle.ico
+!/tools/tray-active.ico
+!/tools/tray-warning.ico
+!/tools/make_icons.py
 !/tools/build_installer.py
 !/tools/mod_version.py
 !/tools/autoloot_update.py
@@ -51,6 +56,7 @@
 !/tests/test_runtime_paths.py
 !/tests/test_runtime_profile.py
 !/tests/test_discovery_181.py
+!/tests/test_control.py
 !/.github/
 /.github/*
 !/.github/workflows/

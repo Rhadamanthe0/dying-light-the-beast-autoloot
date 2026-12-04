@@ -56,3 +56,32 @@ def locate_game():
     # Import remains possible on a test computer without the game installed.
     # A real preflight fails on the missing executable/DLLs.
     return (roots[0]/'steamapps/common/Dying Light The Beast').resolve()
+
+def game_file_version(bin_path):
+    """Return the executable's FileVersion (for messages only), or 'unknown'."""
+    if os.name!='nt':return 'unknown'
+    try:
+        import ctypes
+        from ctypes import wintypes
+        path=str(Path(bin_path)/RELATIVE_EXE.name)
+        api=ctypes.WinDLL('version',use_last_error=True)
+        api.GetFileVersionInfoSizeW.argtypes=[wintypes.LPCWSTR,ctypes.POINTER(wintypes.DWORD)]
+        api.GetFileVersionInfoSizeW.restype=wintypes.DWORD
+        api.GetFileVersionInfoW.argtypes=[wintypes.LPCWSTR,wintypes.DWORD,wintypes.DWORD,ctypes.c_void_p]
+        api.GetFileVersionInfoW.restype=wintypes.BOOL
+        api.VerQueryValueW.argtypes=[ctypes.c_void_p,wintypes.LPCWSTR,ctypes.POINTER(ctypes.c_void_p),ctypes.POINTER(wintypes.UINT)]
+        api.VerQueryValueW.restype=wintypes.BOOL
+        size=api.GetFileVersionInfoSizeW(path,None)
+        if not size:return 'unknown'
+        data=ctypes.create_string_buffer(size)
+        if not api.GetFileVersionInfoW(path,0,size,data):return 'unknown'
+        pointer,length=ctypes.c_void_p(),wintypes.UINT()
+        if not api.VerQueryValueW(data,'\\VarFileInfo\\Translation',ctypes.byref(pointer),ctypes.byref(length)) or length.value<4:
+            return 'unknown'
+        language,codepage=ctypes.cast(pointer,ctypes.POINTER(ctypes.c_ushort*2)).contents
+        key='\\StringFileInfo\\%04x%04x\\FileVersion'%(language,codepage)
+        if not api.VerQueryValueW(data,key,ctypes.byref(pointer),ctypes.byref(length)) or not length.value:
+            return 'unknown'
+        return ctypes.wstring_at(pointer,length.value-1).strip() or 'unknown'
+    except Exception:
+        return 'unknown'

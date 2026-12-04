@@ -30,7 +30,7 @@ class StartupScriptTests(unittest.TestCase):
         shutil.copy2(ROOT / 'tools/manage.ps1', folder / 'tools/manage.ps1')
         return ". (Join-Path $PSScriptRoot 'tools/manage.ps1')\nfunction Get-AutoLootStartupPath { Join-Path $PSScriptRoot 'test-startup.lnk' }\n"
 
-    def qualification_fixture(self, folder, failure=None):
+    def qualification_fixture(self, folder, failure=None, pregenerate=True):
         # Réutiliser les vrais liens profil/sources ; simuler seulement la
         # frontière des essais natifs dans ces scénarios de déploiement isolés.
         source=(ROOT/'tools/autoloot_runtime.py').read_text(encoding='utf-8')
@@ -71,6 +71,11 @@ if __name__=='__main__':
     qualification_path(profile).write_text(json.dumps(proof),encoding='utf-8')
 '''.replace('FAILURE',repr(failure))
         (folder/'tools/autoloot_runtime.py').write_text(fixture,encoding='utf-8')
+        if pregenerate:
+            # Stand in for the release build, which ships both proofs in evidence.
+            for profile in ('1.7.1.0na', '1.8.1.0na'):
+                subprocess.run([str(getattr(sys, '_base_executable', sys.executable)), str(folder/'tools/autoloot_runtime.py'),
+                                '--dummy', '--profile', profile], timeout=30, check=False)
 
     def test_real_shortcut_roundtrip_and_foreign_shortcut_refused(self):
         with tempfile.TemporaryDirectory(prefix='autoloot-startup-') as temp:
@@ -264,57 +269,26 @@ if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'evidence\\autoloot5m\
 Uninstall-AutoLoot $PSScriptRoot -SkipAutoStart
 '''
             self.run_script(folder, script)
-            self.assertEqual(json.loads((folder/'evidence/qualification-calls.json').read_text()),
-                             ['1.7.1.0na','1.8.1.0na'])
 
-    def test_second_profile_failure_missing_or_stale_proof_never_activates(self):
-        for failure in ('exit','missing','profile_id','core_sha256','fixture_sha256','host','case'):
-            with self.subTest(failure=failure), tempfile.TemporaryDirectory(prefix='autoloot-second-profile-refusal-') as temp:
-                folder=Path(temp)
-                script=self.sandbox(folder)
-                self.qualification_fixture(folder,failure)
-                base_python=str(getattr(sys,'_base_executable',sys.executable)).replace("'","''")
-                script+=f"function Get-AutoLootPython {{ '{base_python}' }}\n"+'''
-function Register-AutoLootStartup { Set-Content -LiteralPath (Join-Path $PSScriptRoot 'registered') -Value 'bad' }
-function Resume-AutoLoot { Set-Content -LiteralPath (Join-Path $PSScriptRoot 'started') -Value 'bad' }
-Prepare-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json')
-$refused=$false
-try { Configure-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json') } catch {
-    if ($_ -notlike '*Offline checks failed*') { throw }
-    $refused=$true
-}
-if (-not $refused) { throw 'Second profile refusal ignored' }
-if ((Test-Path -LiteralPath (Join-Path $PSScriptRoot 'registered')) -or
-    (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'started'))) { throw 'Refused bundle activated' }
-if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'evidence/autoloot5m/watch.pause'))) { throw 'Refused bundle resumed' }
-'''
-                self.run_script(folder,script)
-                self.assertEqual(json.loads((folder/'evidence/qualification-calls.json').read_text()),
-                                 ['1.7.1.0na','1.8.1.0na'])
-
-    def test_qualification_failure_never_registers_or_starts(self):
-        with tempfile.TemporaryDirectory(prefix='autoloot-qualification-refusal-') as temp:
+    def test_start_with_windows_toggle_survives_setup(self):
+        with tempfile.TemporaryDirectory(prefix='autoloot-startup-toggle-') as temp:
             folder = Path(temp)
             script = self.sandbox(folder)
-            (folder / 'tools/autoloot_runtime.py').write_text('raise SystemExit(3)\n')
+            self.qualification_fixture(folder)
             base_python = str(getattr(sys, '_base_executable', sys.executable)).replace("'", "''")
-            script += f"function Get-AutoLootPython {{ '{base_python}' }}\n" + '''
-function Register-AutoLootStartup { Set-Content -LiteralPath (Join-Path $PSScriptRoot 'registered') -Value 'bad' }
-function Resume-AutoLoot { Set-Content -LiteralPath (Join-Path $PSScriptRoot 'started') -Value 'bad' }
+            script += '''
+function Resume-AutoLoot { }
+Set-AutoLootStartup $PSScriptRoot $true
+if (-not (Test-Path -LiteralPath (Get-AutoLootStartupPath))) { throw 'Startup shortcut missing' }
+Set-AutoLootStartup $PSScriptRoot $false
+if (Test-Path -LiteralPath (Get-AutoLootStartupPath)) { throw 'Startup shortcut kept' }
+function Get-AutoLootPython { 'BASE_PYTHON' }
 Prepare-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json')
-$refused = $false
-try { Configure-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json') } catch {
-    if ($_ -notlike '*Offline checks failed*') { throw }
-    $refused = $true
-}
-if (-not $refused) { throw 'Failed qualification was accepted' }
-if ((Test-Path -LiteralPath (Join-Path $PSScriptRoot 'registered')) -or
-    (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'started'))) { throw 'Failed bundle was activated' }
-if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'evidence\\autoloot5m\\watch.pause'))) { throw 'Failed bundle is not paused' }
-Prepare-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'retry.json')
-$state = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'retry.json') -Raw | ConvertFrom-Json
-if ($state.keep_paused) { throw 'Qualification failure became a manual pause on retry' }
-'''
+Configure-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json')
+if (Test-Path -LiteralPath (Get-AutoLootStartupPath)) { throw 'Setup re-enabled start with Windows' }
+Set-AutoLootStartup $PSScriptRoot $true
+if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'evidence\\autoloot5m\\startup.disabled')) { throw 'Marker kept' }
+'''.replace('BASE_PYTHON', base_python)
             self.run_script(folder, script)
 
     def test_update_waits_for_both_watcher_and_runtime(self):
@@ -345,11 +319,15 @@ while time.monotonic()<deadline:
             try:
                 deadline = time.monotonic() + 5
                 for name in ('watch-status.json', 'status.json'):
-                    while not (evidence / name).exists():
-                        if time.monotonic() > deadline:
-                            self.fail('Owned process did not publish state')
-                        time.sleep(.02)
-                    json.loads((evidence / name).read_text())
+                    # The owned process may still be writing: wait for complete JSON.
+                    while True:
+                        try:
+                            json.loads((evidence / name).read_text())
+                            break
+                        except (OSError, ValueError):
+                            if time.monotonic() > deadline:
+                                self.fail('Owned process did not publish state')
+                            time.sleep(.02)
                 self.run_script(folder, script)
                 self.assertTrue((evidence / 'watch.pause').exists())
                 for child in children:

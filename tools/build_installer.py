@@ -31,7 +31,8 @@ TOOLS = ('autoloot_runtime.py', 'autoloot_runtime.js', 'autoloot_runtime.c',
          'autoloot_runtime_fixture.py', 'autoloot_runtime_fixture.js', 'autoloot_watch.py',
          'runtime_paths.py', 'runtime_profile.py', 'discovery_181.py', 'runtime_control.py', 'game_paths.py', 'discover_session.py',
          'autoloot_update.py', 'update_trust.py', 'mod_version.py',
-         'inspect_native.py', 'observe_runtime.py', 'manage.ps1', 'control.py', 'DIAGNOSTIC.md')
+         'inspect_native.py', 'observe_runtime.py', 'manage.ps1', 'control.py', 'tray.py', 'DIAGNOSTIC.md',
+         'tray-idle.ico', 'tray-active.ico', 'tray-warning.ico')
 FILES = ('README.md', 'requirements.txt', 'autoloot.local.example.json')
 
 
@@ -235,6 +236,7 @@ def clean_generated(stage):
     # Stage is a newly created UUID directory. Never remove source/user data.
     for target in list(stage.rglob('__pycache__')):
         shutil.rmtree(inside(stage, target))
+    # The fixture proofs stay in the build report: CI is the only judge, players need none.
     evidence = stage / 'evidence'
     if evidence.exists():
         shutil.rmtree(inside(stage, evidence))

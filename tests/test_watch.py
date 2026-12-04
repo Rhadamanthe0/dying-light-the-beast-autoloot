@@ -75,6 +75,56 @@ class WatchTests(unittest.TestCase):
     def publish_worker(self):
         self.args.runtime_status.write_text(json.dumps({'launch_token': self.watcher.token, 'host_pid': 40}))
 
+    def test_worker_failure_is_shown_and_retried_later(self):
+        self.watcher.step()
+        token = self.watcher.token
+        self.args.runtime_status.write_text(json.dumps({'launch_token': token, 'host_pid': 40, 'phase': 'error',
+                                                        'message': 'Frida attach timed out'}))
+        state = self.watcher.step()
+        self.assertFalse(state['looting'])
+        self.backend.held = False
+        self.backend.child.code = 1
+        state = self.watcher.step()
+        self.assertIn('Frida attach timed out', state['last_error'])
+        self.assertEqual(self.watcher.step()['phase'], 'retry_wait')
+        self.assertEqual(len(self.backend.spawns), 1)
+        self.now += 11
+        self.backend.child = Child()
+        self.watcher.step()
+        self.assertEqual(len(self.backend.spawns), 2)
+
+    def test_active_worker_reports_looting(self):
+        self.watcher.step()
+        self.args.runtime_status.write_text(json.dumps({'launch_token': self.watcher.token, 'host_pid': 40, 'phase': 'active'}))
+        self.assertTrue(self.watcher.step()['looting'])
+
+    def test_unsupported_version_has_its_own_phase(self):
+        self.backend.proof = {'ready': False, 'phase': 'waiting_session',
+                              'reason': 'Unsupported game version 1.9.0.0na. Installed DLL hash differs from reviewed builds.'}
+        self.assertEqual(self.watcher.step()['phase'], 'unsupported_version')
+        self.assertEqual(self.backend.spawns, [])
+
+    def test_tray_quit_stops_worker_without_persistent_pause(self):
+        self.watcher.step()
+        self.publish_worker()
+        self.watcher.step()
+        self.assertEqual(len(self.backend.spawns), 1)
+        quit_file = self.args.status.with_name('watch.quit')
+        quit_file.write_text('tray quit\n')
+        self.assertEqual(self.watcher.step()['phase'], 'stopping')
+        self.assertTrue(self.args.stop_file.exists())
+        self.backend.held = False
+        self.backend.child.code = 0
+        self.assertEqual(self.watcher.step()['phase'], 'stopped')
+        self.assertFalse(self.args.pause_file.exists())
+        self.assertEqual(len(self.backend.spawns), 1)
+
+    def test_tray_quit_while_waiting_exits_without_starting(self):
+        self.args.status.with_name('watch.quit').write_text('tray quit\n')
+        self.assertEqual(self.watcher.step()['phase'], 'stopped')
+        self.assertEqual(self.backend.spawns, [])
+        self.assertFalse(self.args.pause_file.exists())
+
     def test_initial_status_failure_never_constructs_backend(self):
         with patch.object(watch, 'WatcherInstance', return_value=nullcontext()), \
                 patch.object(watch, 'write_json', return_value=False), \

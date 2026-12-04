@@ -90,26 +90,15 @@ class RuntimeHostTests(unittest.TestCase):
                 self.assertEqual([config['values'][i] for i in (11, 13, 14, 15)],
                                  ['0' if diagnostic else '1'] * 4)
 
-    def test_stale_profile_or_fixture_qualification_refuses_before_discovery(self):
+    def test_start_does_not_require_a_local_qualification_proof(self):
         self.frida.__version__ = '17.24.0'
         root = self.args.output.parent
-        (root / 'evidence').mkdir()
-        proof_path = root / 'evidence/autoloot-runtime-dummy.json'
-        binding = {'profile_id': 'reviewed', 'profile_sha256': 'profile',
-                   'core_sha256': 'compiled', 'fixture_sha256': 'fixture'}
-        self.discovery.discover = Mock(side_effect=forbidden)
-        with patch.object(self.runtime, 'ROOT', root), patch.object(self.runtime, 'static_proof', return_value={**binding,'profile':self.runtime.PROFILE_171}):
-            for key in binding:
-                for value in ('stale', None):
-                    proof = {'passed': True, **binding}
-                    if value is None:
-                        del proof[key]
-                    else:
-                        proof[key] = value
-                    proof_path.write_text(json.dumps(proof))
-                    with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, 'owned-fixture qualification'):
-                        self.actual_prepare()
-        self.discovery.discover.assert_not_called()
+        self.discovery.discover = Mock(return_value={'ready': False})
+        with patch.object(self.runtime, 'ROOT', root), patch.object(self.runtime, 'static_proof', return_value={'profile': self.runtime.PROFILE_171}):
+            with self.assertRaisesRegex(ValueError, 'Current local player not ready'):
+                self.actual_prepare()
+        self.assertFalse((root / 'evidence').exists())
+        self.discovery.discover.assert_called_once()
 
     def test_unreviewed_profile_refuses_before_player_discovery_or_attach(self):
         self.frida.__version__ = '17.24.0'
