@@ -47,6 +47,17 @@ class PackageTests(unittest.TestCase):
         for line in update:
             self.assertNotIn('{group}\\Better AutoLoot.lnk',line)
 
+    def test_runtime_shuts_frida_down_so_its_temp_folder_is_deleted(self):
+        source=(ROOT/'tools/autoloot_runtime.py').read_text(encoding='utf-8')
+        entry=source[source.index("if __name__=='__main__':"):]
+        self.assertIn('finally:shutdown_frida()',entry)
+        self.assertIn('bounded(frida.shutdown,',source)
+        manage=(ROOT/'tools/manage.ps1').read_text(encoding='utf-8')
+        for action in ('function Prepare-AutoLoot','function Uninstall-AutoLoot'):
+            body=manage[manage.index(action):]
+            body=body[:body.index('\n}')]
+            self.assertIn('Remove-AutoLootFridaTemp',body,action)
+
     def test_release_runpy_import_resolves_adjacent_profile(self):
         command="import runpy; print(runpy.run_path('tools/build_installer.py')['VERSION'])"
         result=subprocess.run([sys.executable,'-c',command],cwd=ROOT,capture_output=True,text=True,timeout=20)
