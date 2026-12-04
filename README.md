@@ -1,6 +1,6 @@
 # Better AutoLoot: Dying Light: The Beast
 
-Source version **1.4.1**. Automatically loot eligible corpses, ground items, inventory weapons, leftover loot bags and supported plant/container mechanisms within **2 metres**, with a **100 ms target interval**. No aiming or interaction key required.
+Source version **1.4.2**. Automatically loot eligible corpses, ground items, inventory weapons, leftover loot bags and supported plant/container mechanisms within **2 metres**, with a **100 ms target interval**. No aiming or interaction key required.
 
 Runs invisibly in the background, checks for the game every **10 seconds**, and stops looting when the game closes.
 
@@ -76,7 +76,7 @@ python tools/build_installer.py --stage-only
 python tools/build_installer.py --iscc "C:\path\to\ISCC.exe"
 ```
 
-Both commands stage a fresh embedded runtime and run the native fixture separately for both game profiles. `--stage-only` stops before installer compilation. Neither command installs or starts AutoLoot. Build reports are saved under `.build/reports`; the full build produces `dist/BetterAutoLoot-Setup-1.4.1.exe`. The native fixture runs only at build time and in CI; neither setup nor the mod re-runs or requires it on the player's computer.
+Both commands stage a fresh embedded runtime and run the native fixture separately for both game profiles. `--stage-only` stops before installer compilation. Neither command installs or starts AutoLoot. Build reports are saved under `.build/reports`; the full build produces `dist/BetterAutoLoot-Setup-1.4.2.exe`. The native fixture runs only at build time and in CI; neither setup nor the mod re-runs or requires it on the player's computer.
 
 The release workflow requires the repository secret `AUTOLOOT_UPDATE_SIGNING_KEY` to sign the update manifest. Keep that private key outside the source tree. Update `VERSION` in `tools/mod_version.py`, commit, and push the matching `vMAJOR.MINOR.PATCH` tag. GitHub builds, tests and publishes the installer automatically. **Actions → Build and publish installer → Run workflow** rebuilds an existing tag.
 
