@@ -481,13 +481,27 @@ switch ($Phase) {
     'Install' {
         if (-not $Installer -or -not $ExpectedVersion) { throw '-Installer et -ExpectedVersion requis' }
         if ($Label -eq 'upgrade' -and -not (Get-UninstallEntry)) { throw 'Aucune version précédente installée : la mise à jour ne serait pas testée.' }
-        $startedAt = Get-Date
-        $log = Join-Path $WorkDir ('setup-' + $Label + '.log')
-        $code = Invoke-Setup $Installer @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/LOG="' + $log + '"')) ('Installation ' + $Label)
-        if (Assert-True ($code -eq 0) ('setup ' + $ExpectedVersion + ' terminé avec le code 0 (lu : ' + $code + ')')) {
-            Test-Installation $ExpectedVersion $Label $PayloadDir $startedAt
+        # Les setups 1.4.0 et antérieurs relançaient sur la machine un contrôle Frida qui échoue
+        # parfois (« Operation pending ») : la version publiée a droit à un second essai, signalé.
+        # La version construite n'en a qu'un.
+        $attempts = if ($Label -eq 'previous') { 2 } else { 1 }
+        for ($attempt = 1; $attempt -le $attempts; $attempt++) {
+            $script:Failures.Clear()
+            $startedAt = Get-Date
+            $log = Join-Path $WorkDir ('setup-' + $Label + $(if ($attempt -gt 1) { '-' + $attempt }) + '.log')
+            $code = Invoke-Setup $Installer @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/LOG="' + $log + '"')) ('Installation ' + $Label)
+            if (Assert-True ($code -eq 0) ('setup ' + $ExpectedVersion + ' terminé avec le code 0 (lu : ' + $code + ')')) {
+                # En mode silencieux, Inno Setup rend 0 même si la configuration a levé une erreur.
+                $raised = Select-String -LiteralPath $log -Pattern 'raised an exception' -SimpleMatch -Quiet
+                Assert-True (-not $raised) 'configuration du mod sans erreur (journal du setup)' | Out-Null
+                Test-Installation $ExpectedVersion $Label $PayloadDir $startedAt
+            }
+            Copy-Evidence ($Label + $(if ($attempt -gt 1) { '-' + $attempt }))
+            if (-not $script:Failures.Count) { break }
+            if ($attempt -lt $attempts) {
+                Write-Host ('::warning::Installation de la version publiée ' + $ExpectedVersion + ' en échec, nouvel essai : ' + ($script:Failures -join ' | '))
+            }
         }
-        Copy-Evidence $Label
         if ($Label -eq 'previous') {
             Write-Step 'Inventaire après installation de la version publiée'
             Save-Inventory (Join-Path $WorkDir 'inventory-previous.json')
