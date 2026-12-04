@@ -1,0 +1,128 @@
+name: Installer lifecycle
+# Sur un runner Windows neuf : installe la version publiée précédente, met à jour vers
+# l'installeur construit ici, vérifie que le mod fonctionne, désinstalle, puis échoue
+# s'il reste le moindre fichier, dossier, raccourci, clé de registre, tâche ou service.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      previous_tag:
+        description: Version publiée de départ (par défaut, la dernière publiée plus ancienne que la version construite)
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  install-upgrade-uninstall:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          architecture: x64
+      - name: Read built version
+        id: version
+        run: |
+          $version = python -c "import runpy; print(runpy.run_path('tools/mod_version.py')['VERSION'])"
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Could not read tools/mod_version.py' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "LIFECYCLE_DIR=$(Join-Path $env:RUNNER_TEMP 'lifecycle')" >> $env:GITHUB_ENV
+      - name: Download previous published installer
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILT_VERSION: ${{ steps.version.outputs.version }}
+          REQUESTED_TAG: ${{ inputs.previous_tag }}
+        run: |
+          $built = [version]$env:BUILT_VERSION
+          if ($env:REQUESTED_TAG) {
+            if ($env:REQUESTED_TAG -cnotmatch '^v\d+\.\d+\.\d+$') { throw 'previous_tag must look like v1.2.3' }
+            $tag = $env:REQUESTED_TAG
+          } else {
+            $releases = gh release list --repo $env:GITHUB_REPOSITORY --limit 100 --json tagName,isDraft,isPrerelease | ConvertFrom-Json
+            $tag = $releases | Where-Object { -not $_.isDraft -and -not $_.isPrerelease -and $_.tagName -cmatch '^v\d+\.\d+\.\d+$' -and [version]$_.tagName.Substring(1) -lt $built } |
+              Sort-Object { [version]$_.tagName.Substring(1) } -Descending | Select-Object -First 1 -ExpandProperty tagName
+            if (-not $tag) { throw ('No published release older than ' + $env:BUILT_VERSION) }
+          }
+          $version = $tag.Substring(1)
+          $name = 'BetterAutoLoot-Setup-' + $version + '.exe'
+          $directory = Join-Path $env:RUNNER_TEMP 'previous-release'
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $name --pattern ($name + '.sha256') --dir $directory
+          if ($LASTEXITCODE -ne 0) { throw ('Could not download ' + $name + ' from ' + $tag) }
+          $path = Join-Path $directory $name
+          $expected, $checksumName = (Get-Content -LiteralPath ($path + '.sha256') -Raw).Trim() -split '\s+'
+          if ($checksumName -ne $name -or (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant() -ne $expected) { throw 'Previous installer checksum mismatch' }
+          Write-Host ('Upgrade path: ' + $version + ' -> ' + $env:BUILT_VERSION)
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "installer=$path" >> $env:GITHUB_OUTPUT
+      - name: Install build dependencies
+        run: |
+          python -m venv .venv
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create the build environment' }
+          .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
+      - name: Install pinned build compiler
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.3.exe'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe' -OutFile $setup
+          $expected = '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732'
+          if ((Get-FileHash -LiteralPath $setup).Hash.ToLowerInvariant() -ne $expected) { throw 'Compiler SHA256 mismatch' }
+          $signature = Get-AuthenticodeSignature -LiteralPath $setup
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notlike '*Pyrsys B.V.*') { throw 'Compiler signature invalid' }
+          $directory = Join-Path $env:RUNNER_TEMP 'InnoSetup'
+          $process = Start-Process -FilePath $setup -ArgumentList @('/CURRENTUSER', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', ('/DIR="' + $directory + '"')) -WindowStyle Hidden -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw 'Compiler installation failed' }
+          "AUTOLOOT_ISCC=$(Join-Path $directory 'ISCC.exe')" >> $env:GITHUB_ENV
+      - name: Build installer
+        id: build
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          .\.venv\Scripts\python.exe tools/build_installer.py --iscc "$env:AUTOLOOT_ISCC"
+          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+          $installer = Resolve-Path ('dist\BetterAutoLoot-Setup-' + $env:VERSION + '.exe')
+          $report = Get-ChildItem .build\reports -Filter build-report.json -Recurse | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+          $stage = (Get-Content -LiteralPath $report.FullName -Raw | ConvertFrom-Json).stage
+          if (-not (Test-Path -LiteralPath $stage -PathType Container)) { throw 'Built payload directory not found' }
+          "installer=$installer" >> $env:GITHUB_OUTPUT
+          "stage=$stage" >> $env:GITHUB_OUTPUT
+      - name: Record clean state
+        run: ./.github/scripts/InstallerLifecycle.ps1 -Phase Baseline -WorkDir $env:LIFECYCLE_DIR
+      - name: Install previous release ${{ steps.previous.outputs.version }}
+        env:
+          INSTALLER: ${{ steps.previous.outputs.installer }}
+          EXPECTED: ${{ steps.previous.outputs.version }}
+        run: ./.github/scripts/InstallerLifecycle.ps1 -Phase Install -Label previous -WorkDir $env:LIFECYCLE_DIR -Installer $env:INSTALLER -ExpectedVersion $env:EXPECTED
+      - name: Upgrade to built ${{ steps.version.outputs.version }}
+        env:
+          INSTALLER: ${{ steps.build.outputs.installer }}
+          EXPECTED: ${{ steps.version.outputs.version }}
+          STAGE: ${{ steps.build.outputs.stage }}
+        run: ./.github/scripts/InstallerLifecycle.ps1 -Phase Install -Label upgrade -WorkDir $env:LIFECYCLE_DIR -Installer $env:INSTALLER -ExpectedVersion $env:EXPECTED -PayloadDir $env:STAGE
+      - name: Uninstall and check nothing remains
+        run: ./.github/scripts/InstallerLifecycle.ps1 -Phase Uninstall -WorkDir $env:LIFECYCLE_DIR
+      - name: Keep lifecycle logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-lifecycle
+          path: |
+            ${{ env.LIFECYCLE_DIR }}
+            .build/reports/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14

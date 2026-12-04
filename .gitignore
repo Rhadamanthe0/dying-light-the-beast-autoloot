@@ -57,6 +57,10 @@
 /.github/workflows/*
 !/.github/workflows/tests.yml
 !/.github/workflows/release.yml
+!/.github/workflows/installer-lifecycle.yml
+!/.github/scripts/
+/.github/scripts/*
+!/.github/scripts/InstallerLifecycle.ps1
 
 !/tools/DIAGNOSTIC.md
 !/tests/test_native_inspection.py
