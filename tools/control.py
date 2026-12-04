@@ -23,6 +23,8 @@ PHASES = {
     'stopping': 'Stopping.',
     'stopped': 'Stopped.',
     'experimental_disabled': 'This game version is not supported yet; looting is disabled.',
+    'unsupported_version': 'This game version is not supported; looting is disabled.',
+    'retry_wait': 'AutoLoot stopped with an error and will retry shortly.',
 }
 
 
@@ -59,6 +61,8 @@ def describe(status, now=None):
     else:
         phase = 'paused' if status.get('paused') else str(status.get('phase', ''))
         lines = [PHASES.get(phase, 'Running (' + phase + ').')]
+        if phase == 'worker_running' and status.get('looting') is False:
+            lines = [PHASES['starting_worker']]
     detail = str(status.get('message') or '').strip()
     if detail and detail != 'Preparing AutoLoot activation':
         lines.append('Detail: ' + detail)

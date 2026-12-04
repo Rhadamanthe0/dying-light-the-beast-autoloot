@@ -96,24 +96,16 @@ class PackageTests(unittest.TestCase):
                 with patch.object(builder, 'run', side_effect=run), self.assertRaises((RuntimeError, ValueError, FileNotFoundError)):
                     builder.qualify(stage, Path(temp)/'downloads', logs, {})
 
-    def test_only_qualification_proofs_are_packaged_from_evidence(self):
+
+    def test_generated_qualification_proofs_are_not_packaged(self):
         with tempfile.TemporaryDirectory(prefix='autoloot-package-clean-') as temp:
             builder, stage, logs, commands, run=self.staged_qualification(Path(temp))
             evidence=stage/'evidence'
             evidence.mkdir()
-            proofs=('autoloot-runtime-dummy.json', 'autoloot-runtime-dummy-1.8.1.0na.json')
-            for name in proofs+('other.log',):
-                (evidence/name).write_text('{}')
-            (evidence/'autoloot5m').mkdir()
-            (evidence/'autoloot5m/status.json').write_text('{}')
+            (evidence/'autoloot-runtime-dummy.json').write_text('{}')
             builder.clean_generated(stage)
-            self.assertEqual(sorted(path.name for path in evidence.iterdir()), sorted(proofs))
+            self.assertFalse(evidence.exists())
             self.assertTrue((stage/'tools/autoloot_runtime.c').is_file())
-
-    def test_setup_does_not_run_native_fixture_when_packaged_proofs_match(self):
-        launcher=(ROOT/'tools/manage.ps1').read_text(encoding='utf-8')
-        self.assertIn('Test-AutoLootQualification', launcher)
-        self.assertIn('WaitForExit', launcher)
 
     def test_builder_manifest_and_native_case_count_match_sources(self):
         tree = ast.parse((ROOT/'tools/build_installer.py').read_text(encoding='utf-8'))

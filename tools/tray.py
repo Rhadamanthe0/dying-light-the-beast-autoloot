@@ -24,6 +24,8 @@ NIIF_WARNING = 2
 MF_STRING, MF_GRAYED, MF_CHECKED, MF_SEPARATOR = 0, 1, 8, 0x800
 TPM_RIGHTBUTTON, TPM_RETURNCMD = 0x0002, 0x0100
 IDI_APPLICATION, IDI_WARNING = 32512, 32515
+IMAGE_ICON, LR_LOADFROMFILE, SM_CXSMICON, SM_CYSMICON = 1, 0x10, 49, 50
+ICONS = {name: ROOT / 'tools' / ('tray-' + name + '.ico') for name in ('idle', 'active', 'warning')}
 CMD_STARTUP, CMD_LOGS, CMD_QUIT = 1, 2, 3
 
 LRESULT = ctypes.c_ssize_t
@@ -65,8 +67,12 @@ def summary(status):
         'stopping': 'Stopping...',
         'stopped': 'Stopped',
         'experimental_disabled': 'Game version not supported',
+        'unsupported_version': 'Game version not supported',
+        'retry_wait': 'Error, retrying soon',
         'error': 'Error',
     }.get(phase, phase or 'Starting...')
+    if phase == 'worker_running' and status.get('looting') is False:
+        line = 'Starting looting...'
     detail = str(status.get('message') or status.get('last_error') or '').strip()
     if detail == 'Preparing AutoLoot activation':
         detail = ''
@@ -97,6 +103,7 @@ class Tray:
         self.hwnd = None
         self.warned = ''
         self.error = ''
+        self.icons = {}
         self.ready = threading.Event()
 
     def start(self):
@@ -119,6 +126,8 @@ class Tray:
         user.CreateWindowExW.restype = W.HWND
         user.LoadIconW.argtypes = [W.HINSTANCE, W.LPVOID]
         user.LoadIconW.restype = W.HICON
+        user.LoadImageW.argtypes = [W.HINSTANCE, W.LPCWSTR, W.UINT, ctypes.c_int, ctypes.c_int, W.UINT]
+        user.LoadImageW.restype = W.HANDLE
         user.CreatePopupMenu.restype = W.HMENU
         user.AppendMenuW.argtypes = [W.HMENU, W.UINT, ctypes.c_size_t, W.LPCWSTR]
         user.TrackPopupMenu.argtypes = [W.HMENU, W.UINT, ctypes.c_int, ctypes.c_int, ctypes.c_int, W.HWND, W.LPVOID]
@@ -139,6 +148,15 @@ class Tray:
         shell.ShellExecuteW.restype = W.HINSTANCE
         self.user, self.shell = user, shell
 
+    def icon(self, name):
+        if name not in self.icons:
+            size = (self.user.GetSystemMetrics(SM_CXSMICON), self.user.GetSystemMetrics(SM_CYSMICON))
+            handle = self.user.LoadImageW(None, str(ICONS[name]), IMAGE_ICON, size[0], size[1], LR_LOADFROMFILE)
+            if not handle:  # Missing file: fall back to a standard Windows icon.
+                handle = self.user.LoadIconW(None, ctypes.c_void_p(IDI_WARNING if name == 'warning' else IDI_APPLICATION))
+            self.icons[name] = handle
+        return self.icons[name]
+
     def icon_data(self, flags):
         data = NOTIFYICONDATAW()
         data.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
@@ -152,9 +170,9 @@ class Tray:
         except Exception:
             status = None
         line, detail = summary(status)
-        problem = line in ('Game version not supported', 'Error')
+        problem = line in ('Game version not supported', 'Error', 'Error, retrying soon')
         data = self.icon_data(NIF_MESSAGE | NIF_ICON | NIF_TIP)
-        data.hIcon = self.user.LoadIconW(None, ctypes.c_void_p(IDI_WARNING if problem else IDI_APPLICATION))
+        data.hIcon = self.icon('warning' if problem else 'active' if line.startswith('Active') else 'idle')
         data.szTip = (TITLE + ': ' + line)[:127]
         self.shell.Shell_NotifyIconW(action, ctypes.byref(data))
         if problem and detail and detail != self.warned:

@@ -38,7 +38,8 @@ SolidCompression=yes
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputName}
 UninstallDisplayName={#AppTitle}
-UninstallDisplayIcon={app}\runtime\pythonw.exe
+UninstallDisplayIcon={app}\tools\tray-idle.ico
+SetupIconFile={#PayloadDir}\tools\tray-idle.ico
 CloseApplications=no
 RestartApplications=no
 SetupLogging=yes
@@ -48,7 +49,7 @@ Source: "{#PayloadDir}\tools\manage.ps1"; Flags: dontcopy
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Better AutoLoot"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\tools\control.py"" Start"; WorkingDir: "{app}"; Check: ActivationEnabled
+Name: "{group}\Better AutoLoot"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\tools\control.py"" Start"; WorkingDir: "{app}"; IconFilename: "{app}\tools\tray-idle.ico"; Check: ActivationEnabled
 
 [InstallDelete]
 ; Clean replacement: no file from an earlier version survives an update.

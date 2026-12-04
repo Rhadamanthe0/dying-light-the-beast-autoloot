@@ -39,7 +39,9 @@ class TraySummaryTests(unittest.TestCase):
     def test_summary_lines(self):
         import tray
         self.assertEqual(tray.summary(None)[0], 'Starting...')
-        self.assertEqual(tray.summary({'phase': 'worker_running'})[0], 'Active: looting within 2 m')
+        self.assertEqual(tray.summary({'phase': 'worker_running', 'looting': True})[0], 'Active: looting within 2 m')
+        self.assertEqual(tray.summary({'phase': 'worker_running', 'looting': False})[0], 'Starting looting...')
+        self.assertEqual(tray.summary({'phase': 'unsupported_version'})[0], 'Game version not supported')
         self.assertEqual(tray.summary({'phase': 'waiting_game', 'paused': True})[0], 'Paused')
         line, detail = tray.summary({'phase': 'waiting_session', 'message': 'Unsupported game version 1.9.0.0na. x'})
         self.assertEqual(line, 'Game version not supported')

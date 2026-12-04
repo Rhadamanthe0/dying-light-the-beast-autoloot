@@ -75,6 +75,35 @@ class WatchTests(unittest.TestCase):
     def publish_worker(self):
         self.args.runtime_status.write_text(json.dumps({'launch_token': self.watcher.token, 'host_pid': 40}))
 
+    def test_worker_failure_is_shown_and_retried_later(self):
+        self.watcher.step()
+        token = self.watcher.token
+        self.args.runtime_status.write_text(json.dumps({'launch_token': token, 'host_pid': 40, 'phase': 'error',
+                                                        'message': 'Frida attach timed out'}))
+        state = self.watcher.step()
+        self.assertFalse(state['looting'])
+        self.backend.held = False
+        self.backend.child.code = 1
+        state = self.watcher.step()
+        self.assertIn('Frida attach timed out', state['last_error'])
+        self.assertEqual(self.watcher.step()['phase'], 'retry_wait')
+        self.assertEqual(len(self.backend.spawns), 1)
+        self.now += 11
+        self.backend.child = Child()
+        self.watcher.step()
+        self.assertEqual(len(self.backend.spawns), 2)
+
+    def test_active_worker_reports_looting(self):
+        self.watcher.step()
+        self.args.runtime_status.write_text(json.dumps({'launch_token': self.watcher.token, 'host_pid': 40, 'phase': 'active'}))
+        self.assertTrue(self.watcher.step()['looting'])
+
+    def test_unsupported_version_has_its_own_phase(self):
+        self.backend.proof = {'ready': False, 'phase': 'waiting_session',
+                              'reason': 'Unsupported game version 1.9.0.0na. Installed DLL hash differs from reviewed builds.'}
+        self.assertEqual(self.watcher.step()['phase'], 'unsupported_version')
+        self.assertEqual(self.backend.spawns, [])
+
     def test_tray_quit_stops_worker_without_persistent_pause(self):
         self.watcher.step()
         self.publish_worker()

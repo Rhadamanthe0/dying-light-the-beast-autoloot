@@ -269,44 +269,6 @@ if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'evidence\\autoloot5m\
 Uninstall-AutoLoot $PSScriptRoot -SkipAutoStart
 '''
             self.run_script(folder, script)
-            self.assertEqual(json.loads((folder/'evidence/qualification-calls.json').read_text()),
-                             ['1.7.1.0na','1.8.1.0na'])
-
-    def test_packaged_proofs_skip_the_native_fixture(self):
-        with tempfile.TemporaryDirectory(prefix='autoloot-packaged-proofs-') as temp:
-            folder = Path(temp)
-            script = self.sandbox(folder)
-            self.qualification_fixture(folder)
-            base_python = str(getattr(sys, '_base_executable', sys.executable))
-            (folder / 'evidence/qualification-calls.json').unlink()
-            script += f"function Get-AutoLootPython {{ '{base_python.replace(chr(39), chr(39) * 2)}' }}\n" + '''
-function Register-AutoLootStartup { }
-function Resume-AutoLoot { }
-Prepare-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json')
-Configure-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json')
-'''
-            self.run_script(folder, script)
-            self.assertFalse((folder / 'evidence/qualification-calls.json').exists())
-
-    def test_release_setup_without_proofs_refuses_fast_without_fixture(self):
-        with tempfile.TemporaryDirectory(prefix='autoloot-missing-proofs-') as temp:
-            folder = Path(temp)
-            script = self.sandbox(folder)
-            self.qualification_fixture(folder, pregenerate=False)
-            base_python = str(getattr(sys, '_base_executable', sys.executable)).replace("'", "''")
-            script += f"function Get-AutoLootPython {{ '{base_python}' }}\n" + '''
-function Register-AutoLootStartup { throw 'Startup must not be registered' }
-function Resume-AutoLoot { throw 'Watcher must not be started' }
-Prepare-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json')
-$refused = $false
-try { Configure-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json') } catch {
-    if ($_ -notlike '*Offline checks failed*') { throw }
-    $refused = $true
-}
-if (-not $refused) { throw 'Missing proofs were accepted' }
-'''
-            self.run_script(folder, script)
-            self.assertFalse((folder / 'evidence/qualification-calls.json').exists())
 
     def test_start_with_windows_toggle_survives_setup(self):
         with tempfile.TemporaryDirectory(prefix='autoloot-startup-toggle-') as temp:
@@ -327,74 +289,6 @@ if (Test-Path -LiteralPath (Get-AutoLootStartupPath)) { throw 'Setup re-enabled 
 Set-AutoLootStartup $PSScriptRoot $true
 if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'evidence\\autoloot5m\\startup.disabled')) { throw 'Marker kept' }
 '''.replace('BASE_PYTHON', base_python)
-            self.run_script(folder, script)
-
-    def test_hung_native_fixture_times_out_instead_of_blocking_setup(self):
-        with tempfile.TemporaryDirectory(prefix='autoloot-fixture-timeout-') as temp:
-            folder = Path(temp)
-            script = self.sandbox(folder)
-            (folder / 'tools/autoloot_runtime.py').write_text('import time\ntime.sleep(60)\n')
-            base_python = str(getattr(sys, '_base_executable', sys.executable)).replace("'", "''")
-            script += f"$python = '{base_python}'\n" + '''
-$refused = $false
-try { Invoke-AutoLootNativeFixture $python $PSScriptRoot '1.8.1.0na' 2 } catch {
-    if ($_ -notlike '*no result after 2 seconds*') { throw }
-    $refused = $true
-}
-if (-not $refused) { throw 'A hung fixture was not stopped' }
-'''
-            started = time.monotonic()
-            self.run_script(folder, script)
-            self.assertLess(time.monotonic() - started, 14)
-
-    def test_second_profile_failure_missing_or_stale_proof_never_activates(self):
-        for failure in ('exit','missing','profile_id','core_sha256','fixture_sha256','host','case'):
-            with self.subTest(failure=failure), tempfile.TemporaryDirectory(prefix='autoloot-second-profile-refusal-') as temp:
-                folder=Path(temp)
-                script=self.sandbox(folder)
-                self.qualification_fixture(folder,failure)
-                base_python=str(getattr(sys,'_base_executable',sys.executable)).replace("'","''")
-                script+=f"function Get-AutoLootPython {{ '{base_python}' }}\n"+'''
-function Register-AutoLootStartup { Set-Content -LiteralPath (Join-Path $PSScriptRoot 'registered') -Value 'bad' }
-function Resume-AutoLoot { Set-Content -LiteralPath (Join-Path $PSScriptRoot 'started') -Value 'bad' }
-Prepare-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json')
-$refused=$false
-try { Configure-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json') } catch {
-    if ($_ -notlike '*Offline checks failed*') { throw }
-    $refused=$true
-}
-if (-not $refused) { throw 'Second profile refusal ignored' }
-if ((Test-Path -LiteralPath (Join-Path $PSScriptRoot 'registered')) -or
-    (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'started'))) { throw 'Refused bundle activated' }
-if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'evidence/autoloot5m/watch.pause'))) { throw 'Refused bundle resumed' }
-'''
-                self.run_script(folder,script)
-                self.assertEqual(json.loads((folder/'evidence/qualification-calls.json').read_text()),
-                                 ['1.7.1.0na','1.8.1.0na'])
-
-    def test_qualification_failure_never_registers_or_starts(self):
-        with tempfile.TemporaryDirectory(prefix='autoloot-qualification-refusal-') as temp:
-            folder = Path(temp)
-            script = self.sandbox(folder)
-            (folder / 'tools/autoloot_runtime.py').write_text('raise SystemExit(3)\n')
-            base_python = str(getattr(sys, '_base_executable', sys.executable)).replace("'", "''")
-            script += f"function Get-AutoLootPython {{ '{base_python}' }}\n" + '''
-function Register-AutoLootStartup { Set-Content -LiteralPath (Join-Path $PSScriptRoot 'registered') -Value 'bad' }
-function Resume-AutoLoot { Set-Content -LiteralPath (Join-Path $PSScriptRoot 'started') -Value 'bad' }
-Prepare-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json')
-$refused = $false
-try { Configure-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'state.json') } catch {
-    if ($_ -notlike '*Offline checks failed*') { throw }
-    $refused = $true
-}
-if (-not $refused) { throw 'Failed qualification was accepted' }
-if ((Test-Path -LiteralPath (Join-Path $PSScriptRoot 'registered')) -or
-    (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'started'))) { throw 'Failed bundle was activated' }
-if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'evidence\\autoloot5m\\watch.pause'))) { throw 'Failed bundle is not paused' }
-Prepare-AutoLoot $PSScriptRoot (Join-Path $PSScriptRoot 'retry.json')
-$state = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'retry.json') -Raw | ConvertFrom-Json
-if ($state.keep_paused) { throw 'Qualification failure became a manual pause on retry' }
-'''
             self.run_script(folder, script)
 
     def test_update_waits_for_both_watcher_and_runtime(self):

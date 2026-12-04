@@ -19,6 +19,8 @@ sys.path.insert(0, str(ROOT / 'tools'))
 from runtime_paths import python_executable
 DATA = ROOT / 'evidence/autoloot5m'
 POLL_SECONDS = 10
+# A worker that fails is retried later each time instead of attaching to the game every poll.
+RETRY_DELAYS = (10, 30, 120, 300)
 
 
 def write_json(path, value):
@@ -211,6 +213,9 @@ class Watcher:
         self.stop_sent = False
         self.logged_state = None
         self.status_published = False
+        self.failures = 0
+        self.retry_at = 0
+        self.looting = False
 
     def pause(self, reason):
         self.args.pause_file.parent.mkdir(parents=True, exist_ok=True)
@@ -239,14 +244,17 @@ class Watcher:
         return getattr(self.args, 'quit_file', self.args.status.with_name('watch.quit'))
 
     def status(self, phase, reason=''):
-        state = {'external_worker': 'worker_running', 'starting_worker': 'waiting_session', 'stopping': 'worker_running'}.get(phase, phase)
+        state = {'external_worker': 'worker_running', 'starting_worker': 'waiting_session', 'stopping': 'worker_running',
+                 'retry_wait': 'waiting_session', 'unsupported_version': 'waiting_session'}.get(phase, phase)
         value = {'host_pid': os.getpid(), 'watcher_pid': os.getpid(), 'state': state, 'launch_token': self.args.launch_token, 'running': phase != 'stopped',
                  'phase': phase, 'paused': self.args.pause_file.exists(), 'poll_seconds': self.args.poll_seconds,
                  'updated_at_utc': datetime.now(timezone.utc).isoformat(), 'message': reason,
                  'worker_launcher_pid': self.worker.pid if self.worker else None, 'worker_host_pid': self.host_pid,
                  'worker_host_creation_time_100ns': self.host_birth, 'worker_launch_token': self.token,
                  'game_pid': self.game_pid, 'game_creation_time_100ns': self.game_birth,
-                 'worker_starts': self.starts, 'last_exit_code': self.last_exit, 'last_error': self.last_error}
+                 'worker_starts': self.starts, 'last_exit_code': self.last_exit, 'last_error': self.last_error,
+                 # True only once the worker itself reports active looting, not merely running.
+                 'looting': bool(self.worker is not None and self.looting)}
         self.status_published = write_json(self.args.status, value)
         log_state = (phase, reason, self.last_error)
         if log_state != self.logged_state:
@@ -259,7 +267,12 @@ class Watcher:
             status = json.loads(self.args.runtime_status.read_text(encoding='utf-8-sig'))
         except (OSError, ValueError):
             status = {}
-        if status.get('launch_token') == self.token and isinstance(status.get('host_pid'), int) and status['host_pid'] > 0:
+        own = status.get('launch_token') == self.token
+        self.looting = own and status.get('phase') == 'active'
+        if self.looting:
+            self.failures = 0
+            self.last_error = ''
+        if own and isinstance(status.get('host_pid'), int) and status['host_pid'] > 0:
             candidate = status['host_pid']
             if self.host_pid is None:
                 birth = self.backend.identity(candidate)
@@ -275,6 +288,13 @@ class Watcher:
         if self.host_pid is None and self.clock() - self.spawned_at < 30:
             return True  # Unknown redirector handoff: no new launch during the handshake window.
         self.last_exit = exit_code
+        if exit_code:
+            # Show why looting stopped, and back off before attaching to the game again.
+            detail = str(status.get('message') or '').strip() if own else ''
+            self.last_error = 'AutoLoot stopped with an error' + (': ' + detail if detail else ' (exit code ' + str(exit_code) + ')')
+            self.failures += 1
+            self.retry_at = self.clock() + RETRY_DELAYS[min(self.failures, len(RETRY_DELAYS)) - 1]
+        self.looting = False
         if self.host_handle is not None:
             self.backend.release_host(self.host_handle)
             self.host_handle = None
@@ -308,6 +328,8 @@ class Watcher:
             return self.status('paused')
         if self.backend.runtime_running():
             return self.status('external_worker', 'Another AutoLoot instance is already running.')
+        if self.failures and self.clock() < self.retry_at:
+            return self.status('retry_wait', self.last_error)
         proof = self.backend.ready()
         # Stop/pause may arrive during disk hashing or bounded readiness reads.
         paused, shutting_down = self.controls()
@@ -317,7 +339,10 @@ class Watcher:
         if proof.get('runtime_live_allowed') is False:
             return self.status('experimental_disabled', 'Experimental profile: automatic activation is disabled.')
         if proof.get('ready') is not True:
-            return self.status(proof.get('phase', 'waiting_session'), proof.get('reason', ''))
+            reason = proof.get('reason', '')
+            if str(reason).startswith('Unsupported game version'):
+                return self.status('unsupported_version', reason)
+            return self.status(proof.get('phase', 'waiting_session'), reason)
         pid = proof.get('pid')
         birth = proof.get('process_identity', {}).get('creation_time_100ns')
         if not isinstance(pid, int) or pid <= 0 or not str(birth).isdigit() or self.backend.identity(pid) != str(birth):
