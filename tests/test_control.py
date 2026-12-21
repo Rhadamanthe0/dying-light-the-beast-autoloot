@@ -1,8 +1,14 @@
 """Start menu status report, without starting AutoLoot."""
 from datetime import datetime, timedelta, timezone
+import json
+import os
 from pathlib import Path
+import shutil
 import sys
+import tempfile
+import time
 import unittest
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import control
@@ -33,6 +39,69 @@ class StatusReportTests(unittest.TestCase):
         reason = 'Unsupported game version 1.9.0.0na. Installed DLL hash differs from reviewed builds.'
         report = control.describe(self.status(phase='waiting_session', message=reason), self.now)
         self.assertIn('Detail: ' + reason, report)
+
+    def test_reports_never_mention_the_removed_shortcut(self):
+        for status in (None, self.status(age=600), self.status(age=600, paused=True), self.status(paused=True)):
+            with self.subTest(status=status):
+                report = control.describe(status, self.now)
+                self.assertNotIn('Resume AutoLoot', report)
+                self.assertIn('Start menu > Better AutoLoot', report)
+
+
+class TrayResumeTests(unittest.TestCase):
+    def setUp(self):
+        import tray
+        self.tray = tray
+        temp = tempfile.TemporaryDirectory(prefix='autoloot-tray-')
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.data = self.root / 'evidence/autoloot5m'
+        self.data.mkdir(parents=True)
+        for name, value in (('ROOT', self.root), ('DATA', self.data), ('STARTUP_DISABLED', self.data / 'startup.disabled')):
+            patcher = patch.object(tray, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def open_menu(self, status, choose=None):
+        """Real refresh and menu code; only the Windows user interface is simulated."""
+        icon = self.tray.Tray(lambda: status, Mock())
+        icon.user, icon.shell = Mock(), Mock()
+        icon.icon = lambda name: 0
+        labels = {}
+        icon.user.AppendMenuW.side_effect = lambda handle, flags, command, text: labels.update({text: command})
+        icon.user.TrackPopupMenu.side_effect = lambda *ignored: labels.get(choose, 0)
+        icon.refresh()
+        icon.menu()
+        return labels
+
+    def test_resume_is_offered_only_while_paused(self):
+        self.assertIn('Resume', self.open_menu({'phase': 'paused', 'paused': True}))
+        self.assertNotIn('Resume', self.open_menu({'phase': 'worker_running', 'paused': False}))
+
+    def test_resume_is_not_offered_while_the_watcher_shuts_down_for_an_update(self):
+        (self.data / 'watch.stop').write_text('installation stopped')
+        self.assertNotIn('Resume', self.open_menu({'phase': 'stopping', 'paused': True}))
+
+    def test_choosing_resume_clears_the_pause_through_manage_script(self):
+        (self.root / 'tools').mkdir()
+        shutil.copy2(Path(self.tray.__file__).with_name('manage.ps1'), self.root / 'tools/manage.ps1')
+        (self.root / 'runtime').mkdir()
+        (self.root / 'runtime/pythonw.exe').touch()
+        (self.data / 'watch.pause').write_text('Watcher error; manual resume required')
+        status = {'host_pid': os.getpid(), 'phase': 'paused', 'paused': True, 'running': True,
+                  'updated_at_utc': datetime.now(timezone.utc).isoformat()}
+        (self.data / 'watch-status.json').write_text(json.dumps(status))
+        self.open_menu(status, choose='Resume')
+        log = self.root / 'evidence/Resume-AutoLoot.log'
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            # The transcript footer is written last, when the script has finished.
+            if log.exists() and log.read_text(encoding='utf-8-sig', errors='replace').count('**********************') >= 4:
+                break
+            time.sleep(0.2)
+        self.assertFalse((self.data / 'watch.pause').exists())
+        self.assertTrue((self.data / 'watch.resume').exists())
+        time.sleep(1)  # Let PowerShell release the temporary folder.
 
 
 class TraySummaryTests(unittest.TestCase):
