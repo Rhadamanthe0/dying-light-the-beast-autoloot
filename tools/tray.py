@@ -1,4 +1,4 @@
-"""Notification-area icon for the watcher: status, start with Windows, quit.
+"""Notification-area icon for the watcher: status, resume, start with Windows, quit.
 
 Runs as a thread of the watcher process (pythonw, no console). It only reads
 watch-status.json and writes control files; looting stays in the watcher.
@@ -26,7 +26,7 @@ TPM_RIGHTBUTTON, TPM_RETURNCMD = 0x0002, 0x0100
 IDI_APPLICATION, IDI_WARNING = 32512, 32515
 IMAGE_ICON, LR_LOADFROMFILE, SM_CXSMICON, SM_CYSMICON = 1, 0x10, 49, 50
 ICONS = {name: ROOT / 'tools' / ('tray-' + name + '.ico') for name in ('idle', 'active', 'warning')}
-CMD_STARTUP, CMD_LOGS, CMD_QUIT = 1, 2, 3
+CMD_STARTUP, CMD_LOGS, CMD_QUIT, CMD_RESUME = 1, 2, 3, 4
 
 LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(LRESULT, W.HWND, W.UINT, W.WPARAM, W.LPARAM)
@@ -85,12 +85,17 @@ def startup_enabled():
     return not STARTUP_DISABLED.exists()
 
 
-def set_startup(enabled):
-    """Delegate the Startup shortcut to manage.ps1, which owns its format."""
+def resume_allowed(status):
+    """During an update, watch.stop asks this watcher to exit: resuming would restart it too early."""
+    return isinstance(status, dict) and bool(status.get('paused')) and not (DATA / 'watch.stop').exists()
+
+
+def manage(action):
+    """Delegate to manage.ps1, which owns the Startup shortcut and the pause files."""
     powershell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
     result = subprocess.run(
         [str(powershell), '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-         '-File', str(ROOT / 'tools/manage.ps1'), '-Action', 'EnableStartup' if enabled else 'DisableStartup',
+         '-File', str(ROOT / 'tools/manage.ps1'), '-Action', action,
          '-Root', str(ROOT)],
         cwd=ROOT, creationflags=subprocess.CREATE_NO_WINDOW, check=False, timeout=60)
     return result.returncode == 0
@@ -170,6 +175,7 @@ class Tray:
         except Exception:
             status = None
         line, detail = summary(status)
+        self.can_resume = resume_allowed(status)
         problem = line in ('Game version not supported', 'Error', 'Error, retrying soon')
         data = self.icon_data(NIF_MESSAGE | NIF_ICON | NIF_TIP)
         data.hIcon = self.icon('warning' if problem else 'active' if line.startswith('Active') else 'idle')
@@ -193,6 +199,8 @@ class Tray:
                 text = self.detail if len(self.detail) <= 90 else self.detail[:87] + '...'
                 self.user.AppendMenuW(handle, MF_STRING | MF_GRAYED, 0, text)
             self.user.AppendMenuW(handle, MF_SEPARATOR, 0, None)
+            if self.can_resume:
+                self.user.AppendMenuW(handle, MF_STRING, CMD_RESUME, 'Resume')
             self.user.AppendMenuW(handle, MF_STRING | (MF_CHECKED if startup_enabled() else 0), CMD_STARTUP,
                                   'Start with Windows')
             self.user.AppendMenuW(handle, MF_STRING, CMD_LOGS, 'Open log folder')
@@ -205,7 +213,11 @@ class Tray:
         finally:
             self.user.DestroyMenu(handle)
         if command == CMD_STARTUP:
-            threading.Thread(target=set_startup, args=(not startup_enabled(),), daemon=True).start()
+            action = 'DisableStartup' if startup_enabled() else 'EnableStartup'
+            threading.Thread(target=manage, args=(action,), daemon=True).start()
+        elif command == CMD_RESUME:
+            if not (DATA / 'watch.stop').exists():  # An update may have started while the menu was open.
+                threading.Thread(target=manage, args=('Resume',), daemon=True).start()
         elif command == CMD_LOGS:
             self.shell.ShellExecuteW(None, 'open', str(DATA), None, None, 1)
         elif command == CMD_QUIT:

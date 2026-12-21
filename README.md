@@ -17,13 +17,13 @@ Installs for your Windows account in `%LOCALAPPDATA%\Programs\Better AutoLoot` b
 
 ## Automatic updates
 
-At Windows sign-in, the watcher checks GitHub for a newer stable release, then checks again every 24 hours while it runs. Internet access is needed for these checks and downloads. Offline failures are retried without interrupting collection.
+At Windows sign-in, the watcher checks GitHub for a newer stable release, then checks again every 24 hours while it runs. Internet access is needed for these checks and downloads. A failed check is retried after 5 minutes, then every hour until it succeeds, without interrupting collection.
 
-An update is installed silently after the game closes. The downloaded installer must match a release manifest signed by the mod's pinned update key. Updates preserve a manual pause and the installation folder. Unsupported game updates still require a qualified compatibility profile.
+An update is installed silently after the game closes. The downloaded installer must match a release manifest signed by the mod's pinned update key. Once an update is installed, its downloaded installer is deleted at a later check. Updates preserve a manual pause and the installation folder. Unsupported game updates still require a qualified compatibility profile.
 
 ## Status, start with Windows, quit, uninstall
 
-- **Notification-area icon**: shows the status. Its menu has **Start with Windows** (tick or untick), **Open log folder** and **Quit**.
+- **Notification-area icon**: shows the status. Its menu has **Resume** (only while paused), **Start with Windows** (tick or untick), **Open log folder** and **Quit**.
 - **Start menu → Better AutoLoot** starts it again after **Quit**.
 - **Quit** stops looting until you start it again or, if **Start with Windows** is ticked, until the next Windows sign-in. Updates keep your **Start with Windows** choice.
 - Uninstall through **Windows Settings → Apps → Better AutoLoot**.
@@ -56,7 +56,7 @@ For the next game update, follow the [profile qualification procedure](tools/DIA
 | Waiting for the game | Running; the game is not open | Launch the game |
 | Game detected, waiting for a loaded save | The game is open but no save is loaded yet | Load a save and move around for up to 10 seconds |
 | Active: looting within 2 m | Looting | Nothing |
-| Paused | Looting paused (for example during an update) | Start it from **Start menu → Better AutoLoot** |
+| Paused | Looting paused (for example during an update) | Wait for the update to finish; otherwise choose **Resume** in the icon menu |
 | Game version not supported (warning icon and notification) | Your game build is not supported by this release (for example a newer patch, or a non-Steam copy) | Wait for a mod update; check the mod page |
 
 Other problems:
