@@ -1,4 +1,5 @@
 """La clé de signature reste hors de la fabrication ; outils et actions sont fixés."""
+import hashlib
 from pathlib import Path
 import re
 import sys
@@ -38,21 +39,10 @@ class ReleaseWorkflowTests(unittest.TestCase):
         script = (ROOT / '.github/scripts/PrepareSigner.ps1').read_text(encoding='utf-8')
         self.assertEqual(re.search(r"\$PythonUrl = '([^']+)'", script)[1], builder.PYTHON_EMBED_URL)
         self.assertEqual(re.search(r"\$PythonSha256 = '([^']+)'", script)[1], builder.PYTHON_EMBED_SHA256)
-        # Le script s'exécute avant l'étape qui reçoit le secret : son contenu entier est figé,
-        # pas seulement l'URL. Aucun téléchargement hors Python épinglé, aucun pip, aucune écriture
-        # hors de $PythonDir et $OutputDir ($archive est défini dans $PythonDir).
-        code = re.sub(r'^\s*#.*\n', '', script, flags=re.M)
-        self.assertEqual(re.findall(r"https?://[^\s'\"]+", code), [builder.PYTHON_EMBED_URL])
-        self.assertNotRegex(code, r'(?i)\bpip\b|requirements|venv|setup-python|build_installer|iscc'
-                                  r'|Invoke-RestMethod|Start-BitsTransfer|\bcurl\b|\bwget\b'
-                                  r'|Add-Content|Out-File|Move-Item|Remove-Item|Start-Process')
-        self.assertEqual(len(re.findall(r'\b(New-Item|Invoke-WebRequest|Expand-Archive|Set-Content|Copy-Item)\b', code)), 5)
-        self.assertIn('Invoke-WebRequest -Uri $PythonUrl -OutFile $archive', code)
-        self.assertIn("$archive = Join-Path $PythonDir 'python-embed.zip'", code)
-        destinations = re.findall(r'-(?:DestinationPath|Destination|OutFile) (\$\w+)', code)
-        destinations += [item.strip() for item in re.findall(r'New-Item[^\n]*-Path ([^\n|]+)', code)[0].split(',')]
-        destinations += re.findall(r'Set-Content -LiteralPath \(Join-Path (\$\w+)', code)
-        self.assertEqual(sorted(destinations), ['$OutputDir', '$OutputDir', '$PythonDir', '$PythonDir', '$PythonDir', '$archive'])
+        # Ce script s'exécute avant l'étape qui reçoit le secret : toute modification impose de le relire,
+        # puis de mettre à jour cette empreinte (fins de ligne LF).
+        self.assertEqual(hashlib.sha256(script.encode()).hexdigest(),
+                         'af7aa30b2238525c80df1228655eb5ca9397c41d4218ea7c81c22482d60bd800')
 
     def test_release_stays_a_draft_until_every_file_is_uploaded(self):
         publish = release_jobs()['publish']
