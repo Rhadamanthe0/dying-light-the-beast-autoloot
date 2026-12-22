@@ -19,7 +19,7 @@ PHASES = {
     'starting_worker': 'Game detected. Starting automatic looting...',
     'worker_running': 'Active: looting within 2 m every 100 ms.',
     'external_worker': 'Active: another AutoLoot instance is looting.',
-    'paused': 'Paused. Use Start menu > Better AutoLoot > Resume AutoLoot.',
+    'paused': 'Paused. Choose Resume in the notification-area icon menu, or use Start menu > Better AutoLoot.',
     'stopping': 'Stopping.',
     'stopped': 'Stopped.',
     'experimental_disabled': 'This game version is not supported yet; looting is disabled.',
@@ -49,13 +49,13 @@ def describe(status, now=None):
     """Turn watch-status.json into one short, readable report."""
     now = now or datetime.now(timezone.utc)
     if not isinstance(status, dict):
-        return ('AutoLoot is not running.\n\nUse Start menu > Better AutoLoot > Resume AutoLoot to start it. '
+        return ('AutoLoot is not running.\n\nUse Start menu > Better AutoLoot to start it. '
                 'It also starts automatically at Windows sign-in.')
     stamp = parse_time(status.get('updated_at_utc'))
     stale = stamp is None or (now - stamp).total_seconds() > FRESH_SECONDS
     if stale or status.get('running') is False:
         lines = ['AutoLoot is not running.',
-                 'Use Start menu > Better AutoLoot > Resume AutoLoot to start it.']
+                 'Use Start menu > Better AutoLoot to start it.']
         if status.get('paused'):
             lines[0] = 'AutoLoot is paused and not running.'
     else:

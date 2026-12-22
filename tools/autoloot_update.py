@@ -18,6 +18,7 @@ REPOSITORY = 'Rhadamanthe0/dying-light-the-beast-autoloot'
 RELEASE_URL = 'https://api.github.com/repos/' + REPOSITORY + '/releases/latest'
 INTERVAL = 24 * 60 * 60
 RETRY_SECONDS = 60 * 60
+FIRST_CHECK_RETRY = 5 * 60  # At sign-in, the network is often available a few minutes later.
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -175,26 +176,44 @@ def install_pending(root, state):
         raise
 
 
+def remove_installed_setups(root):
+    """A pending setup is always newer than VERSION, so it is never matched."""
+    for path in (root / 'evidence/updates').glob('BetterAutoLoot-Setup-*'):
+        if path.suffix not in ('.exe', '.part'):
+            continue
+        try:
+            if version_tuple(path.stem.removeprefix('BetterAutoLoot-Setup-')) <= version_tuple(VERSION):
+                path.unlink()
+        except (OSError, ValueError):
+            pass  # The setup that just started this version may still be running: the next check retries.
+
+
 def run(root, check):
+    """Return False when the requested check failed, so that the scheduler repeats it soon."""
     state = read_state(root)
     if not installation_ready(root):
-        return
+        return True
     if not check and time.time() < state.get('retry_after', 0):
-        return
+        return True
+    checked = not check
     try:
         if check:
+            remove_installed_setups(root)
             state.update(last_checked=time.time(), status='checking', error='')
             write_state(root, state)
             check_release(root, state)
+            checked = True
             state['status'] = 'pending_game_exit' if state.get('pending') else 'current'
             write_state(root, state)
         if state.get('pending'):
             install_pending(root, state)
     except Exception as error:
-        state['retry_after'] = time.time() + RETRY_SECONDS
+        if checked:  # A failed check must not postpone an update that was already found.
+            state['retry_after'] = time.time() + RETRY_SECONDS
         state['status'] = 'error'
         state['error'] = type(error).__name__ + ': ' + str(error)
     write_state(root, state)
+    return checked
 
 
 class UpdateScheduler:
@@ -204,6 +223,8 @@ class UpdateScheduler:
         self.next_check = 0
         self.next_pending = 0
         self.child = None
+        self.checking = False
+        self.failed_checks = 0
 
     def tick(self):
         if not installation_ready(self.root) or (self.root / '.autoloot-disabled').exists():
@@ -211,6 +232,13 @@ class UpdateScheduler:
         if self.child is not None and self.child.poll() is None:
             return
         now = self.clock()
+        if self.checking:
+            self.checking = False
+            if self.child.poll() == 0:
+                self.failed_checks = 0
+            else:
+                self.failed_checks += 1
+                self.next_check = now + (FIRST_CHECK_RETRY if self.failed_checks == 1 else RETRY_SECONDS)
         check = now >= self.next_check
         state = read_state(self.root)
         pending = (state.get('pending')
@@ -226,6 +254,7 @@ class UpdateScheduler:
         self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
         self.next_pending = now + 60
+        self.checking = check
         if check:
             self.next_check = now + INTERVAL
 
@@ -268,5 +297,5 @@ if __name__ == '__main__':
     if args.root.resolve() != ROOT or (ROOT / '.autoloot-owned').read_text() != 'BetterAutoLoot-DLTB-v1':
         raise SystemExit('Recognized installation required')
     with UpdateLock(ROOT) as acquired:
-        if acquired:
-            run(ROOT, args.check)
+        checked = run(ROOT, args.check) if acquired else not args.check
+    raise SystemExit(0 if checked else 1)

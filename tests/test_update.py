@@ -1,6 +1,9 @@
 """Tests des mises à jour avec réseau et lancement d'installateur simulés."""
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -40,6 +43,86 @@ class UpdateTests(unittest.TestCase):
             scheduler.tick()
             self.assertEqual(spawn.call_count, 2)
             self.assertIn('--check', spawn.call_args.args[0])
+
+    def checks_over(self, exit_codes, seconds):
+        """Launch times of --check children when the watcher polls every 10 s."""
+        now, launches = [0], []
+        scheduler = update.UpdateScheduler(self.root, clock=lambda: now[0])
+        def spawn(command, **ignored):
+            self.assertIn('--check', command)
+            child = Mock()
+            child.poll.return_value = exit_codes[min(len(launches), len(exit_codes) - 1)]
+            launches.append(now[0])
+            return child
+        with patch.object(update.subprocess, 'Popen', side_effect=spawn):
+            for now[0] in range(0, seconds + 1, 10):
+                scheduler.tick()
+        return launches
+
+    def test_failed_check_is_retried_after_five_minutes_then_hourly(self):
+        launches = self.checks_over([1], 3 * 3600)
+        self.assertEqual(len(launches), 4)
+        for launch, expected in zip(launches, (0, 310, 3920, 7530)):
+            self.assertAlmostEqual(launch, expected, delta=30)
+
+    def test_successful_retry_restores_the_daily_interval(self):
+        launches = self.checks_over([1, 0], 25 * 3600)
+        self.assertEqual(len(launches), 3)
+        self.assertAlmostEqual(launches[2] - launches[1], update.INTERVAL, delta=30)
+
+    def test_failed_check_does_not_postpone_a_pending_installation(self):
+        update.write_state(self.root, {'pending': '9.0.0'})
+        with patch.object(update, 'check_release', side_effect=OSError('offline')):
+            update.run(self.root, True)
+        self.assertLessEqual(update.read_state(self.root).get('retry_after', 0), update.time.time())
+
+    def test_only_setups_of_installed_versions_are_deleted(self):
+        directory = self.root / 'evidence/updates'
+        old = ['BetterAutoLoot-Setup-1.0.0.exe', 'BetterAutoLoot-Setup-1.0.0.part',
+               'BetterAutoLoot-Setup-' + update.VERSION + '.exe']
+        kept = ['BetterAutoLoot-Setup-9.0.0.exe', 'BetterAutoLoot-Setup-9.0.0.part', 'BetterAutoLoot-Setup-x.exe',
+                'BetterAutoLoot-Setup-1.0.0.exe.txt', 'manifest.json']
+        for name in old + kept:
+            (directory / name).write_bytes(b'fixture')
+        update.write_state(self.root, {'pending': '9.0.0'})
+        with patch.object(update, 'check_release', side_effect=OSError('offline')):
+            update.run(self.root, True)
+        self.assertEqual({p.name for p in directory.iterdir()}, set(kept) | {'state.json'})
+
+    def test_setup_still_in_use_does_not_stop_the_check(self):
+        (self.root / 'evidence/updates/BetterAutoLoot-Setup-1.0.0.exe').write_bytes(b'fixture')
+        with patch.object(Path, 'unlink', side_effect=PermissionError('in use')), patch.object(update, 'check_release') as check:
+            update.run(self.root, True)
+        check.assert_called_once()
+
+    def test_offline_check_in_a_real_child_process_is_retried(self):
+        """Scheduler, pythonw child, lock, network failure and exit code, without any mock of them."""
+        tools = self.root / 'tools'
+        tools.mkdir()
+        for name in ('autoloot_update.py', 'update_trust.py', 'mod_version.py', 'runtime_paths.py'):
+            shutil.copy2(Path(update.__file__).with_name(name), tools / name)
+        shutil.rmtree(self.root / 'runtime')
+        subprocess.run([sys.executable, '-m', 'venv', '--without-pip', str(self.root / '.venv')], check=True, timeout=120)
+        directory = self.root / 'evidence/updates'
+        (directory / 'BetterAutoLoot-Setup-1.0.0.exe').write_bytes(b'installed')
+        (directory / 'BetterAutoLoot-Setup-9.0.0.exe').write_bytes(b'pending')
+        now = [0]
+        scheduler = update.UpdateScheduler(self.root, clock=lambda: now[0])
+        # Nothing listens on this local proxy port: every request fails at once.
+        with patch.dict(os.environ, {'HTTPS_PROXY': 'http://127.0.0.1:9', 'NO_PROXY': ''}):
+            scheduler.tick()
+            scheduler.child.wait(60)
+            self.assertEqual(update.read_state(self.root)['status'], 'error')
+            first = scheduler.child
+            now[0] = 10
+            scheduler.tick()
+            now[0] = 3600
+            scheduler.tick()
+            second = scheduler.child
+            second.wait(60)
+        self.assertIsNot(second, first, 'No new check one hour after an offline check')
+        self.assertFalse((directory / 'BetterAutoLoot-Setup-1.0.0.exe').exists())
+        self.assertTrue((directory / 'BetterAutoLoot-Setup-9.0.0.exe').exists())
 
     def test_existing_child_prevents_parallel_launch(self):
         scheduler = update.UpdateScheduler(self.root, clock=lambda: 100)
