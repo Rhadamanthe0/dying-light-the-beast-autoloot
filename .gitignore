@@ -4,6 +4,7 @@
 !/.gitattributes
 !/README.md
 !/requirements.txt
+!/requirements-build.txt
 !/autoloot.local.example.json
 !/tools/
 /tools/*
@@ -53,6 +54,7 @@
 !/tests/test_runtime_profile.py
 !/tests/test_discovery_181.py
 !/tests/test_control.py
+!/tests/test_release_workflow.py
 !/.github/
 /.github/*
 !/.github/workflows/
@@ -63,6 +65,8 @@
 !/.github/scripts/
 /.github/scripts/*
 !/.github/scripts/InstallerLifecycle.ps1
+!/.github/scripts/PrepareSigner.ps1
+!/.github/scripts/rehearse_signing.py
 
 !/tools/DIAGNOSTIC.md
 !/tests/test_native_inspection.py

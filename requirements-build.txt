@@ -1,0 +1,5 @@
+# Dépendances de fabrication et de test : versions de requirements.txt, fichiers fixés par SHA256.
+# Aucune des trois n'a de dépendance transitive avec Python 3.14 sous Windows.
+frida==17.24.0
+pefile==2024.8.26
+capstone==5.0.9
