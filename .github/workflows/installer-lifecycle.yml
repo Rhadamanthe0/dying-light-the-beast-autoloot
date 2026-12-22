@@ -19,18 +19,18 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   install-upgrade-uninstall:
-    runs-on: windows-latest
+    runs-on: windows-2025-vs2026
     timeout-minutes: 75
     defaults:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
-          python-version: '3.14'
+          python-version: '3.14.11'
           architecture: x64
       - name: Read built version
         id: version
@@ -71,7 +71,7 @@ jobs:
         run: |
           python -m venv .venv
           if ($LASTEXITCODE -ne 0) { throw 'Could not create the build environment' }
-          .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+          .\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements-build.txt
           if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
       - name: Install pinned build compiler
         run: |
@@ -100,6 +100,17 @@ jobs:
           if (-not (Test-Path -LiteralPath $stage -PathType Container)) { throw 'Built payload directory not found' }
           "installer=$installer" >> $env:GITHUB_OUTPUT
           "stage=$stage" >> $env:GITHUB_OUTPUT
+      - name: Rehearse release signing with a trial key
+        # Même préparation et même commande que la tâche sign de release.yml, jamais la vraie clé.
+        # Le client publié v1.4.0 doit accepter le résultat.
+        env:
+          INSTALLER: ${{ steps.build.outputs.installer }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git fetch --no-tags --depth=1 origin refs/tags/v1.4.0:refs/tags/v1.4.0
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch v1.4.0' }
+          python .github/scripts/rehearse_signing.py --installer $env:INSTALLER --version $env:VERSION --work (Join-Path $env:RUNNER_TEMP 'signing-rehearsal')
+          if ($LASTEXITCODE -ne 0) { throw 'Signing rehearsal failed' }
       - name: Block automatic update checks
         # Sinon le watcher de la version précédente trouve la dernière publication sur GitHub et
         # l'installe tout seul pendant le test, à la place de l'installeur construit ici.
@@ -126,7 +137,7 @@ jobs:
         run: ./.github/scripts/InstallerLifecycle.ps1 -Phase Uninstall -WorkDir $env:LIFECYCLE_DIR
       - name: Keep lifecycle logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: installer-lifecycle
           path: |

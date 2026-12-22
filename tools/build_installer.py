@@ -129,7 +129,7 @@ def wheel_files(downloads, logs, report):
                '--only-binary=:all:', '--platform', 'win_amd64', '--python-version', '314',
                '--implementation', 'cp', '--abi', 'cp314', '--abi', 'abi3',
                '--index-url', 'https://pypi.org/simple', '--find-links', cache, '--dest', selected]
-    command.extend(name + '==' + version for name, version in PACKAGES.items())
+    command.extend(['--require-hashes', '-r', ROOT / 'requirements-build.txt'])
     if run(command, logs / 'pip-download.log'):
         raise RuntimeError('Wheel download failed; see ' + str(logs / 'pip-download.log'))
     result, found = [], set()

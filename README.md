@@ -78,7 +78,15 @@ python tools/build_installer.py --iscc "C:\path\to\ISCC.exe"
 
 Both commands stage a fresh embedded runtime and run the native fixture separately for both game profiles. `--stage-only` stops before installer compilation. Neither command installs or starts AutoLoot. Build reports are saved under `.build/reports`; the full build produces `dist/BetterAutoLoot-Setup-1.4.2.exe`. The native fixture runs only at build time and in CI; neither setup nor the mod re-runs or requires it on the player's computer.
 
-The release workflow requires the repository secret `AUTOLOOT_UPDATE_SIGNING_KEY` to sign the update manifest. Keep that private key outside the source tree. Update `VERSION` in `tools/mod_version.py`, commit, and push the matching `vMAJOR.MINOR.PATCH` tag. GitHub builds, tests and publishes the installer automatically. **Actions → Build and publish installer → Run workflow** rebuilds an existing tag.
+The release workflow requires the repository secret `AUTOLOOT_UPDATE_SIGNING_KEY` to sign the update manifest. Keep that private key outside the source tree. Update `VERSION` in `tools/mod_version.py`, commit, and push the matching `vMAJOR.MINOR.PATCH` tag. GitHub builds, tests, signs and publishes the installer automatically, in three separate jobs:
 
-All workflows run on GitHub-hosted runners (`windows-latest` for the Windows jobs, `ubuntu-latest` for publication).
+- `build` produces the installer and never receives the signing key.
+- `sign` is the only job that receives the key. It runs no build tool and no pip.
+- `publish` uploads every file to a draft release, then publishes it.
+
+If a run fails before publication, re-run its failed jobs. Files of a published release are never replaced: publish a higher version instead.
+
+Actions are pinned by commit, and Python packages by SHA256 in `requirements-build.txt`. When you change a package version, update `requirements.txt`, `requirements-build.txt` and `PACKAGES` in `tools/build_installer.py` together.
+
+All workflows run on GitHub-hosted runners (`windows-2025-vs2026` for the Windows jobs, `ubuntu-24.04` for publication).
 </details>
