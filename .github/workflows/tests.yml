@@ -1,10 +1,13 @@
 name: Offline checks
 on:
+  # Un brouillon ne lance aucune CI : le contrôle obligatoire manque, donc
+  # GitHub bloque la fusion. Après un push, repasser la PR en brouillon, puis prête.
   pull_request:
+    types: [ready_for_review]
   workflow_dispatch:
 permissions:
   contents: read
-# Un nouveau push annule la validation dépassée de la même PR.
+# Un nouveau passage en prête annule la validation dépassée de la même PR.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
