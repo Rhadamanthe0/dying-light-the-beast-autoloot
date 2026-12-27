@@ -3,7 +3,9 @@ name: Installer lifecycle
 # l'installeur construit ici, vérifie que le mod fonctionne, désinstalle, puis échoue
 # s'il reste le moindre fichier, dossier, raccourci, clé de registre, tâche ou service.
 on:
+  # Un brouillon ne lance aucune CI. Après un push, repasser la PR en brouillon, puis prête.
   pull_request:
+    types: [ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
